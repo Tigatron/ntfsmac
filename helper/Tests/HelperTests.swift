@@ -1592,3 +1592,31 @@ private func stageWithLegacyPrefix(marker: Bool, mounted: Bool) async throws -> 
     #expect(OperationRights.needsRewrite(stored: weaker, for: .install), "a weakened rule is still rewritten")
     #expect(OperationRights.needsRewrite(stored: nil, for: .install), "a missing right is written")
 }
+
+@Test func unicodeHelperUsesOneLiteralPathArgumentAndRetainsValidation() async {
+    let path = "/Volumes/研发 资料/相片備份 100% 📷"
+    #expect(isValidMountPoint(path))
+    #expect(isValidUnmountTarget(path))
+    #expect(!isValidMountPoint("/Volumes/研发/../秘密"))
+    #expect(!isValidUnmountTarget("/Volumes/旧盘/$(id)"))
+    #expect(isValidStageCLIPath("/应用 软件/ntfsmac.app/Contents/Resources/cli-src/install.sh"))
+    let runner = FakeRunner()
+    let service = HelperService(
+        authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner
+    )
+    let (_, mountError) = await awaitReply { reply in
+        service.mount(
+            device: "disk7s2", driver: FsDriver.ntfs3g.rawValue, mountPoint: path, readOnly: true,
+            recoveryKey: nil, authorization: testAuth(), reply: reply
+        )
+    }
+    let (_, unmountError) = await awaitReply { reply in
+        service.unmount(target: path, authorization: testAuth(), reply: reply)
+    }
+    #expect(mountError == nil)
+    #expect(unmountError == nil)
+    #expect(runner.calls.map(\.arguments) == [
+        ["mount", "disk7s2", path, "--fs-driver", "ntfs-3g", "--read-only", "--credential-required-error"],
+        ["unmount", path]
+    ])
+}

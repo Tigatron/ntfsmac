@@ -295,8 +295,10 @@ public final class MountController: ObservableObject {
                 .subtracting(observedIDs)
             pendingExternalUnmounts.subtract(observedIDs)
         } else if snapshot.warningCode == "MOUNT_STATE_INCONSISTENT" {
+            // Only status-only entries whose host mount genuinely disappeared (not ambiguous
+            // path/device conflicts) are eligible for debounced external-unmount cleanup.
             let statusOnlyIDs = Set(snapshot.mounts.compactMap { mount in
-                mount.isReadOnly == nil ? mount.deviceIdentifier : nil
+                (!mount.isAmbiguous && mount.isReadOnly == nil) ? mount.deviceIdentifier : nil
             })
             let eligible = statusOnlyIDs
                 .intersection(trackedIDs)
@@ -304,8 +306,8 @@ public final class MountController: ObservableObject {
             cleanupIDs = eligible.intersection(pendingExternalUnmounts)
             pendingExternalUnmounts = eligible
         } else {
-            // A failed source is not proof of an external unmount. Forget the debounce rather
-            // than turning an unrelated diagnostic outage into a privileged mutation later.
+            // A failed source or ambiguous/conflicting mount state is never proof of an external
+            // unmount. Forget the debounce rather than triggering a privileged unmount later.
             pendingExternalUnmounts.removeAll()
         }
 
@@ -396,7 +398,7 @@ public final class MountController: ObservableObject {
                         resolvedMountPoint = path
                     } else {
                         // Fallback to the heuristic
-                        resolvedMountPoint = "/Volumes/\(drive.label.isEmpty ? drive.identifier : drive.label)"
+                        resolvedMountPoint = FinderOpener.mountPoint(for: drive)
                     }
                 }
                 // The helper response is provisional. Do not publish green until the host mount
@@ -506,8 +508,8 @@ public final class MountController: ObservableObject {
     }
 
     private func apply(_ snapshot: MountSnapshot, knownDrives: [Drive]) {
-        let previous = Dictionary(uniqueKeysWithValues: mountedDrives.map { ($0.id, $0) })
-        let known = Dictionary(uniqueKeysWithValues: knownDrives.map { ($0.id, $0) })
+        let previous = Dictionary(mountedDrives.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let known = Dictionary(knownDrives.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         var updated = snapshot.mounts.map { observed -> MountedDrive in
             let prior = previous[observed.deviceIdentifier]
             let drive = known[observed.deviceIdentifier]
@@ -518,7 +520,7 @@ public final class MountController: ObservableObject {
                 mountPoint: observed.mountPoint,
                 isReadOnly: observed.isReadOnly ?? prior?.isReadOnly ?? true,
                 isDirty: prior?.isDirty ?? false,
-                isVerified: observed.isReadOnly != nil && snapshot.isAuthoritative,
+                isVerified: observed.isReadOnly != nil && !observed.isAmbiguous && snapshot.isAuthoritative,
                 security: prior?.security
             )
         }
@@ -556,6 +558,8 @@ public final class MountController: ObservableObject {
 
     private func warningMessage(for code: String) -> String {
         switch code {
+        case "MOUNT_STATE_AMBIGUOUS":
+            return "MOUNT_STATE_AMBIGUOUS — conflicting or duplicate mount paths detected"
         case "MOUNT_STATE_INCONSISTENT":
             return "MOUNT_STATE_INCONSISTENT — runtime and host mount table disagree"
         case "UNMOUNT_NOT_OBSERVED":

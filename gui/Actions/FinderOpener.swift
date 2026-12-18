@@ -10,7 +10,7 @@ public protocol WorkspaceOpening {
 
 extension NSWorkspace: WorkspaceOpening {
     public func openPathInFinder(_ path: String) -> Bool {
-        NSLog("ntfsmac: openPathInFinder starting multi-tier open for path: '%@'", path)
+        NSLog("ntfsmac: opening a mounted volume in Finder")
         let url = URL(fileURLWithPath: path)
         
         // Tier 1: Native URL opening (cleanest, standard Cocoa way)
@@ -42,7 +42,7 @@ extension NSWorkspace: WorkspaceOpening {
                     return
                 }
             } catch {
-                NSLog("ntfsmac: Tier 4 failed with error: \(error)")
+                NSLog("ntfsmac: Tier 4 failed, %@", String(describing: error))
             }
             
             // Tier 5: Spawning /bin/sh shell to open path (mimics terminal exactly)
@@ -57,7 +57,7 @@ extension NSWorkspace: WorkspaceOpening {
                     return
                 }
             } catch {
-                NSLog("ntfsmac: Tier 5 failed with error: \(error)")
+                NSLog("ntfsmac: Tier 5 failed, %@", String(describing: error))
             }
             
             NSLog("ntfsmac: All 5 open tiers failed")
@@ -98,79 +98,138 @@ public final class FinderOpener {
     /// — falls back to the `/Volumes/<label>` heuristic guess below only when `nil` (the user
     /// never customized the default, so anylinuxfs picked its own path under `/Volumes/`).
     public func open(_ drive: Drive, state: MountState, mountPoint: String? = nil) {
-        NSLog("ntfsmac: FinderOpener.open called for drive: \(drive.identifier) (label: '\(drive.label)'), state: \(state), mountPoint arg: '\(mountPoint ?? "nil")'")
-        guard isEnabled(for: state) else {
-            NSLog("ntfsmac: FinderOpener.open not enabled for state \(state)")
+        guard isEnabled(for: state) else { return }
+        if let mountPoint, !mountPoint.isEmpty {
+            workspace.openPathInFinder(mountPoint)
             return
         }
 
+        let device = drive.identifier
+        let fallback = Self.mountPoint(for: drive)
         if runner is RealCommandRunner {
-            let pathArg = mountPoint
             let anylinuxfs = anylinuxfsPath
-            let ident = drive.identifier
-            let fallbackMountPoint = Self.mountPoint(for: drive)
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                var path = pathArg
-                if path == nil || path?.isEmpty == true {
-                    NSLog("ntfsmac: mountPoint is nil/empty, querying anylinuxfs status...")
-                    let resolved = await Task.detached(priority: .userInitiated) { () -> String? in
-                        let result = RealCommandRunner().run(anylinuxfs, ["status"])
-                        NSLog("ntfsmac: anylinuxfs status returned exitCode \(result.exitCode)")
-                        if result.exitCode == 0 {
-                            let lines = result.output.components(separatedBy: .newlines)
-                            let searchPrefix = "/dev/\(ident) on "
-                            if let statusLine = lines.first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix(searchPrefix) }),
-                               let onRange = statusLine.range(of: " on "),
-                               let parenRange = statusLine.range(of: " (", options: [], range: onRange.upperBound..<statusLine.endIndex) {
-                                return String(statusLine[onRange.upperBound..<parenRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            }
-                        }
-                        return nil
-                    }.value
-                    path = resolved
+                let lookup = await Task.detached(priority: .userInitiated) {
+                    let result = RealCommandRunner().run(anylinuxfs, ["status"])
+                    return Self.lookupStatusPath(result, for: device, fallback: fallback)
+                }.value
+                switch lookup {
+                case .resolved(let path):
+                    self.workspace.openPathInFinder(path)
+                case .absent:
+                    self.workspace.openPathInFinder(fallback)
+                case .ambiguous:
+                    return
                 }
-
-                let finalPath = path ?? fallbackMountPoint
-                NSLog("ntfsmac: finalPath resolved to: '\(finalPath)'")
-                self.workspace.openPathInFinder(finalPath)
             }
         } else {
-            var path = mountPoint
-
-            if path == nil || path?.isEmpty == true {
-                NSLog("ntfsmac: mountPoint is nil/empty, querying anylinuxfs status...")
-                let result = runner.run(anylinuxfsPath, ["status"])
-                NSLog("ntfsmac: anylinuxfs status returned exitCode \(result.exitCode)")
-                if result.exitCode == 0 {
-                    let lines = result.output.components(separatedBy: .newlines)
-                    let searchPrefix = "/dev/\(drive.identifier) on "
-                    if let statusLine = lines.first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix(searchPrefix) }) {
-                        NSLog("ntfsmac: found matching status line: '\(statusLine)'")
-                        if let onRange = statusLine.range(of: " on "),
-                           let parenRange = statusLine.range(of: " (", options: [], range: onRange.upperBound..<statusLine.endIndex) {
-                            path = String(statusLine[onRange.upperBound..<parenRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            NSLog("ntfsmac: parsed path from status: '\(path ?? "nil")'")
-                        }
-                    } else {
-                        NSLog("ntfsmac: no status line matching prefix '\(searchPrefix)'")
-                    }
-                } else {
-                    NSLog("ntfsmac: anylinuxfs status failed with output: '\(result.output)'")
-                }
+            let result = runner.run(anylinuxfsPath, ["status"])
+            switch Self.lookupStatusPath(result, for: device, fallback: fallback) {
+            case .resolved(let path):
+                workspace.openPathInFinder(path)
+            case .absent:
+                workspace.openPathInFinder(fallback)
+            case .ambiguous:
+                return
             }
-
-            let finalPath = path ?? Self.mountPoint(for: drive)
-            NSLog("ntfsmac: finalPath resolved to: '\(finalPath)'")
-            workspace.openPathInFinder(finalPath)
         }
+    }
+
+    private enum StatusPathLookup: Sendable {
+        case resolved(String)
+        case absent
+        case ambiguous
+    }
+
+    // Never use labels, paths or status output as NSLog format strings. Percent
+    // text is legal in a path. Keep the full literal path through to Finder.
+    // Parse all status entries first so conflicting/duplicate devices, two
+    // distinct devices claiming the same path (exact or canonically equivalent),
+    // or a fallback path already occupied by another device fail closed as `.ambiguous`.
+    nonisolated private static func lookupStatusPath(
+        _ result: CommandResult,
+        for device: String,
+        fallback: String
+    ) -> StatusPathLookup {
+        guard result.exitCode == 0 else { return .absent }
+        struct Entry {
+            let device: String
+            let mountPoint: String
+            let rawBytes: [UInt8]
+            let canonical: String
+        }
+        var entries: [Entry] = []
+        for rawLine in result.output.components(separatedBy: .newlines) {
+            let row = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !row.isEmpty else { continue }
+            let modern = AnyLinuxFSStatusParser.parse(row)
+            if !modern.isEmpty {
+                for mount in modern {
+                    entries.append(Entry(
+                        device: mount.deviceIdentifier,
+                        mountPoint: mount.mountPoint,
+                        rawBytes: Array(mount.mountPoint.utf8),
+                        canonical: mount.mountPoint.precomposedStringWithCanonicalMapping
+                    ))
+                }
+                continue
+            }
+            // Older status output omits the trailing VM details. A directory
+            // itself may contain " (", so find the options from the right.
+            if let legacy = parseLegacyStatusLine(row) {
+                entries.append(Entry(
+                    device: legacy.device,
+                    mountPoint: legacy.mountPoint,
+                    rawBytes: Array(legacy.mountPoint.utf8),
+                    canonical: legacy.mountPoint.precomposedStringWithCanonicalMapping
+                ))
+            }
+        }
+        let deviceEntries = entries.filter { $0.device == device }
+        if deviceEntries.isEmpty {
+            let fallbackRaw = Array(fallback.utf8)
+            let fallbackCanonical = fallback.precomposedStringWithCanonicalMapping
+            let fallbackOccupied = entries.contains {
+                $0.rawBytes == fallbackRaw || $0.canonical == fallbackCanonical
+            }
+            return fallbackOccupied ? .ambiguous : .absent
+        }
+        guard deviceEntries.count == 1 else { return .ambiguous }
+        let target = deviceEntries[0]
+        let samePathCount = entries.filter {
+            $0.rawBytes == target.rawBytes || $0.canonical == target.canonical
+        }.count
+        return samePathCount == 1 ? .resolved(target.mountPoint) : .ambiguous
+    }
+
+    nonisolated private static func parseLegacyStatusLine(_ row: String) -> (device: String, mountPoint: String)? {
+        guard row.hasSuffix(")"), let onRange = row.range(of: " on ") else { return nil }
+        let rawDevice = String(row[..<onRange.lowerBound])
+        let device = rawDevice.hasPrefix("/dev/") ? String(rawDevice.dropFirst(5)) : rawDevice
+        guard validateDevice(device) else { return nil }
+        let rest = String(row[onRange.upperBound...])
+        guard rest.hasPrefix("/"), let options = rest.range(of: " (", options: .backwards) else {
+            return nil
+        }
+        return (device: device, mountPoint: String(rest[..<options.lowerBound]))
     }
 
     /// Fallback heuristic for when no real mount point is available (see
     /// `open(_:state:mountPoint:)` above) — GUI-PLAN.md "Preferences" table's documented default
     /// mount point convention (`/Volumes/<label>`).
     nonisolated static func mountPoint(for drive: Drive) -> String {
-        let name = drive.label.isEmpty ? drive.identifier : drive.label
+        // Mirror the host's single-component check (`char::is_control`, Unicode General_Category
+        // == Cc) so format scalars such as U+200D ZWJ inside emoji labels ("相片👩‍💻") stay
+        // intact while control scalars and path separators fall back to the BSD identifier.
+        let label = drive.label
+        let stem = label.drop(while: { $0 == "-" })
+        let reserved = stem.isEmpty || stem == "." || stem == ".."
+        let hasForbiddenScalar = label.unicodeScalars.contains { scalar in
+            scalar == "/" || scalar == "\\" || scalar == ":"
+                || scalar.properties.generalCategory == .control
+        }
+        let name = (reserved || hasForbiddenScalar) ? drive.identifier : label
         return "/Volumes/\(name)"
     }
 }

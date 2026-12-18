@@ -509,3 +509,15 @@ private final class FakeDriveListingHelper: DriveListingHelper {
     #expect(appProfileDirectory(home: home).path == "/Users/someone/Library/Application Support/ntfsmac-app")
     #expect(appLogDirectory(home: home).path == "/Users/someone/Library/Logs/ntfsmac-app")
 }
+
+@Test func unicodeVolumeLabelPreservesMixedScriptsAndSpaces() {
+    let list = """
+       1:       Microsoft Basic Data 研发 素材備份碟📷  248.0 GB   disk7s2
+       2:               Windows_NTFS 备用硬盘           1.0 TB     disk8s1
+    """
+    let drives = DriveListParser.parse(list)
+    #expect(drives == [
+        Drive(identifier: "disk7s2", fsType: "ntfs", label: "研发 素材備份碟📷", size: "248.0 GB"),
+        Drive(identifier: "disk8s1", fsType: "ntfs", label: "备用硬盘", size: "1.0 TB"),
+    ])
+}
