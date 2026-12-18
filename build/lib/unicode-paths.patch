@@ -1,0 +1,667 @@
+diff --git a/anylinuxfs/src/cmd_mount.rs b/anylinuxfs/src/cmd_mount.rs
+index 88fe4d2..3fff0ce 100644
+--- a/anylinuxfs/src/cmd_mount.rs
++++ b/anylinuxfs/src/cmd_mount.rs
+@@ -963,12 +963,144 @@ fn setup_rpcbind_services<'a>(
+     Ok(())
+ }
+
++// A disk label is data, not a path. Check before upstream's slash-to-dash
++// and leading-dash removal, which could otherwise turn "/.." into "..".
++fn ntfsmac_label_component(label: &str) -> bool {
++    !matches!(label.trim_start_matches('-'), "" | "." | "..")
++        && !label.contains(['/', '\\', ':'])
++        && !label.chars().any(char::is_control)
++}
++
++// Apple's NFS client can reject non-ASCII export paths. Use a per-device
++// ASCII name on the wire; keep the user's path and volume label on the Mac.
++// Leave custom actions, non-device sources and ordinary ASCII exports alone.
++// Host-only boundary: vmproxy and build/guest.lock stay untouched, so
++// encrypted volumes without a custom mount point still rely on vmproxy's
++// post-unlock label probe unless a custom mount point is supplied.
++fn ntfsmac_export_alias(dev: &DevInfo, custom: Option<&OsStr>) -> Option<String> {
++    let name = custom.or_else(|| dev.label().map(OsStr::new))?;
++    let bytes = name.as_bytes();
++    // Reject leading '-' so vmproxy's clap positional argument parser never
++    // mistakes a custom mount basename such as "-DATA" or "--docs" for a flag,
++    // and reserve the internal `ntfsmac-` export prefix so an ASCII volume
++    // label such as `ntfsmac-disk9` cannot spoof another device's export alias.
++    let safe = !bytes.starts_with(b"-")
++        && !bytes
++            .get(..8)
++            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"ntfsmac-"))
++        && bytes
++            .iter()
++            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'));
++    if safe && name.to_str().is_some_and(ntfsmac_label_component) {
++        return None;
++    }
++    ntfsmac_source_bsd_name(dev.disk().to_str()?).map(|id| format!("ntfsmac-{id}"))
++}
++
++// Only called for a verified BSD disk alias. Never derive a directory tree
++// from a label, even if the label arrived after probing an encrypted disk.
++fn ntfsmac_local_name(dev: &DevInfo) -> BString {
++    if let Some(label) = dev.label().filter(|name| ntfsmac_label_component(name)) {
++        return label.into();
++    }
++    dev.disk()
++        .file_name()
++        .unwrap_or(OsStr::new("root"))
++        .as_bytes()
++        .into()
++}
++
++#[cfg(test)]
++mod ntfsmac_unicode_tests {
++    use super::*;
++
++    #[test]
++    fn separate_guest_alias_and_local_name() {
++        let label = "家庭 相片備份 100% 📷%20";
++        let disk = DevInfo::lv("/dev/disk4s2", Some(label), "/dev/vda").unwrap();
++        assert_eq!(
++            ntfsmac_export_alias(&disk, None).as_deref(),
++            Some("ntfsmac-disk4s2")
++        );
++        assert_eq!(ntfsmac_local_name(&disk).as_slice(), label.as_bytes());
++        assert_eq!(
++            ntfsmac_export_alias(&disk, Some(OsStr::new("data_1"))),
++            None
++        );
++        let ascii = DevInfo::lv("/dev/disk7", Some("DATA.2026"), "/dev/vda").unwrap();
++        assert_eq!(ntfsmac_export_alias(&ascii, None), None);
++        assert_eq!(
++            ntfsmac_export_alias(&ascii, Some(OsStr::new("数据 备份"))).as_deref(),
++            Some("ntfsmac-disk7")
++        );
++        let image = DevInfo::lv("/tmp/image", Some(label), "/dev/vda").unwrap();
++        assert_eq!(ntfsmac_export_alias(&image, None), None);
++        for dashed in ["-DATA", "--docs"] {
++            assert_eq!(
++                ntfsmac_export_alias(&ascii, Some(OsStr::new(dashed))).as_deref(),
++                Some("ntfsmac-disk7")
++            );
++            let dashed_disk = DevInfo::lv("/dev/disk7", Some(dashed), "/dev/vda").unwrap();
++            assert_eq!(
++                ntfsmac_export_alias(&dashed_disk, None).as_deref(),
++                Some("ntfsmac-disk7")
++            );
++            assert_eq!(ntfsmac_local_name(&dashed_disk).as_slice(), dashed.as_bytes());
++        }
++        // Reserve the internal `ntfsmac-` export namespace (case-insensitively)
++        // while keeping the literal volume label on macOS.
++        for reserved in ["ntfsmac-disk9", "NTFSMAC-disk9"] {
++            let spoof = DevInfo::lv("/dev/disk4s2", Some(reserved), "/dev/vda").unwrap();
++            assert_eq!(
++                ntfsmac_export_alias(&spoof, None).as_deref(),
++                Some("ntfsmac-disk4s2")
++            );
++            assert_eq!(ntfsmac_local_name(&spoof).as_slice(), reserved.as_bytes());
++            assert_eq!(
++                ntfsmac_export_alias(&ascii, Some(OsStr::new(reserved))).as_deref(),
++                Some("ntfsmac-disk7")
++            );
++        }
++        // ZWJ emoji (U+200D is Unicode Cf format, not Cc control) stays intact.
++        let zwj = "相片👩\u{200D}💻";
++        let zwj_disk = DevInfo::lv("/dev/disk7", Some(zwj), "/dev/vda").unwrap();
++        assert_eq!(ntfsmac_local_name(&zwj_disk).as_slice(), zwj.as_bytes());
++    }
++
++    #[test]
++    fn never_use_a_dot_component_or_a_control_character_as_the_local_name() {
++        for label in [
++            "",
++            ".",
++            "..",
++            "-.",
++            "-..",
++            "/..",
++            "../照片",
++            "/Volumes/备份",
++            r"..\資料",
++            "照片:旧",
++            "照片\n盘",
++            "照片\u{007f}盘",
++            "照片\u{0085}盘",
++        ] {
++            let disk = DevInfo::lv("/dev/disk8", Some(label), "/dev/vda").unwrap();
++            assert_eq!(
++                ntfsmac_export_alias(&disk, None).as_deref(),
++                Some("ntfsmac-disk8")
++            );
++            assert_eq!(ntfsmac_local_name(&disk).as_slice(), b"disk8");
++        }
++    }
++}
++
+ /// Holds the NFS share path and mount options, and provides methods to mount
+ /// the primary share and any additional subdirectory exports.
+ struct NfsShareSetup<'a> {
+     config: &'a MountConfig,
+     vm_host_b: &'a [u8],
+     share_path: BString,
++    local_name: Option<BString>,
+     nfs_opts: fsutil::NfsOptions,
+ }
+
+@@ -1005,6 +1137,10 @@ impl<'a> NfsShareSetup<'a> {
+             config,
+             vm_host_b,
+             share_path,
++            local_name: config
++                .ntfsmac_export_name
++                .as_ref()
++                .map(|_| ntfsmac_local_name(mnt_dev_info)),
+             nfs_opts,
+         }
+     }
+@@ -1022,7 +1158,11 @@ impl<'a> NfsShareSetup<'a> {
+                 }
+                 .join(MOUNT_BASE);
+
+-                let mut mount_name = self.share_path.split(|&b| b == b'/').last().unwrap();
++                let mut mount_name = self
++                    .local_name
++                    .as_ref()
++                    .map(|n| n.as_slice())
++                    .unwrap_or_else(|| self.share_path.split(|&b| b == b'/').last().unwrap());
+                 if mount_name.is_empty() {
+                     mount_name = b"root";
+                 }
+@@ -1052,26 +1192,20 @@ impl<'a> NfsShareSetup<'a> {
+             }
+         };
+
+-        let shell_script = [
+-            b"mount -t nfs -o ",
+-            self.nfs_opts.to_list().as_slice(),
+-            b" \"",
+-            self.vm_host_b,
+-            b":",
+-            &self.share_path,
+-            b"\" \"",
+-            mount_point.as_bytes(),
+-            b"\"",
+-        ]
+-        .concat();
+-
+-        let shell_script = OsStr::from_bytes(&shell_script);
+-        host_println!("NFS mount command: {}", shell_script.display());
++        let opts = self.nfs_opts.to_list();
++        let mount = || {
++            fsutil::ntfsmac_mount_command(
++                &opts,
++                self.vm_host_b,
++                &self.share_path,
++                mount_point.as_ref(),
++                false,
++            )
++        };
++        host_println!("Mounting NFS share");
+         // try to run mount as regular user first
+         // (if that succeeds, umount will work without sudo)
+-        let mut status = Command::new("sh")
+-            .arg("-c")
+-            .arg(shell_script)
++        let mut status = mount()
+             .uid(self.config.common.privilege.invoker_uid)
+             .gid(self.config.common.privilege.invoker_gid)
+             .stdout(Stdio::null())
+@@ -1080,7 +1214,7 @@ impl<'a> NfsShareSetup<'a> {
+
+         if !status.success() {
+             // otherwise run as root (probably the mount point wasn't accessible)
+-            status = Command::new("sh").arg("-c").arg(shell_script).status()?;
++            status = mount().status()?;
+         }
+
+         if !status.success() {
+@@ -1098,13 +1232,13 @@ impl<'a> NfsShareSetup<'a> {
+             let mut shell_script =
+             br#"afplay /System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Volume\ Mount.aif \
+                 -v $(awk "BEGIN { print "$(osascript -e "get alert volume of (get volume settings)")"/100 };")"#.to_vec();
+-            shell_script.extend_from_slice(b" &! open \"");
+-            shell_script.extend_from_slice(mount_point.as_bytes());
+-            shell_script.extend_from_slice(b"\"");
++            shell_script.extend_from_slice(b" &! open \"$1\"");
+             let shell_script = OsStr::from_bytes(&shell_script);
+             let _ = Command::new("sh")
+                 .arg("-c")
+                 .arg(shell_script)
++                .arg("ntfsmac-open")
++                .arg(mount_point.as_ref())
+                 .uid(self.config.common.privilege.invoker_uid)
+                 .gid(self.config.common.privilege.invoker_gid)
+                 .stdout(Stdio::null())
+@@ -1325,6 +1459,10 @@ impl super::AppRunner {
+
+         #[allow(unused_mut)]
+         let (mut dev_info, mut mnt_dev_info, _disks) = claim_devices(&mut config)?;
++        if config.custom_action.is_none() {
++            config.ntfsmac_export_name =
++                ntfsmac_export_alias(&mnt_dev_info, config.custom_mount_name());
++        }
+
+         #[allow(unused_mut)]
+         let mut opts = VMOpts::new()
+diff --git a/anylinuxfs/src/diskutil/darwin.rs b/anylinuxfs/src/diskutil/darwin.rs
+index aecbd63..02cbb92 100644
+--- a/anylinuxfs/src/diskutil/darwin.rs
++++ b/anylinuxfs/src/diskutil/darwin.rs
+@@ -205,6 +205,58 @@ pub(super) fn augment_line(
+     )
+ }
+
++// DiskArbitration returns a file URL. statfs, unmount and Finder need the
++// local path, decoded exactly once (a literal "%20" is a legal filename).
++fn ntfsmac_volume_path(value: &str) -> Option<String> {
++    let url = Url::parse(value).ok()?;
++    if url.scheme() != "file" {
++        return None;
++    }
++    let path = url
++        .to_file_path()
++        .ok()?
++        .into_os_string()
++        .into_string()
++        .ok()?;
++    (!path.contains('\0')).then_some(path)
++}
++
++#[test]
++fn ntfsmac_decodes_local_file_urls_once() {
++    let path = "/Volumes/研发 100%/歸檔%20📷/";
++    let url = Url::from_directory_path(path).unwrap();
++    assert_eq!(ntfsmac_volume_path(url.as_str()).as_deref(), Some(path));
++    assert_eq!(
++        ntfsmac_volume_path("file:///Volumes/ABC").as_deref(),
++        Some("/Volumes/ABC")
++    );
++    assert_eq!(
++        ntfsmac_volume_path("file://localhost/Volumes/a%23b").as_deref(),
++        Some("/Volumes/a#b")
++    );
++    for invalid in [
++        "file:///Volumes/%00",
++        "file:///Volumes/%FF",
++        "file://remote/Volumes/a",
++        "https://example.org/a",
++    ] {
++        assert_eq!(ntfsmac_volume_path(invalid), None);
++    }
++}
++
++#[test]
++fn ntfsmac_disk_list_retains_long_multibyte_labels() {
++    let label = "家庭照片備份硬碟";
++    let disk = DevInfo::lv("/dev/disk4s2", Some(label), "/dev/vda").unwrap();
++    let line = format!(
++        "  1: {:>27} {:<23}  40 GB   disk4s2",
++        "Microsoft Basic Data", ""
++    );
++    let out = augment_line(&line, "Microsoft Basic Data", Some(&disk), "ntfs");
++    assert!(out.contains(label));
++    assert!(out.ends_with("40 GB   disk4s2"));
++}
++
+ struct DaDiskArgs<ContextType> {
+     context: *mut c_void,
+     descr: Option<CFRetained<CFDictionary>>,
+@@ -240,8 +292,7 @@ impl<ContextType> DaDiskArgs<ContextType> {
+             unsafe { cfdict_get_value(self.descr()?, "DAVolumePath") };
+         volume_path
+             .map(|url| CFURL::string(url).to_string())
+-            .and_then(|url_str| Url::parse(&url_str).ok())
+-            .map(|url| url.path().to_string())
++            .and_then(|url| ntfsmac_volume_path(&url))
+     }
+
+     fn volume_kind(&self) -> Option<String> {
+diff --git a/anylinuxfs/src/diskutil/mod.rs b/anylinuxfs/src/diskutil/mod.rs
+index 0405357..d3e9b8b 100644
+--- a/anylinuxfs/src/diskutil/mod.rs
++++ b/anylinuxfs/src/diskutil/mod.rs
+@@ -146,11 +146,27 @@ impl Display for List {
+ }
+
+ pub(super) fn trunc_with_ellipsis(s: &str, max_len: usize) -> String {
+-    if s.len() > max_len {
+-        format!("{}...", &s[..max_len - 3])
+-    } else {
+-        s.to_string()
++    // Rust's formatted column widths count Unicode scalar values, not bytes.
++    if s.chars().count() <= max_len {
++        return s.to_owned();
+     }
++    let dots = max_len.min(3);
++    format!("{:.width$}{}", s, ".".repeat(dots), width = max_len - dots)
++}
++
++#[test]
++fn ntfsmac_truncate_only_at_unicode_boundaries() {
++    let label = "家庭照片備份硬碟";
++    assert_eq!(trunc_with_ellipsis(label, 23), label);
++    assert_eq!(trunc_with_ellipsis("ABC📷繁體中文", 7), "ABC📷...");
++    assert_eq!(trunc_with_ellipsis(&"盘".repeat(23), 23), "盘".repeat(23));
++    assert_eq!(
++        trunc_with_ellipsis(&"盘".repeat(24), 23),
++        "盘".repeat(20) + "..."
++    );
++    assert_eq!(trunc_with_ellipsis("abcdef", 5), "ab...");
++    assert_eq!(trunc_with_ellipsis(label, 2), "..");
++    assert_eq!(trunc_with_ellipsis(label, 0), "");
+ }
+
+ pub(super) fn normalize_pt_type(pt_type: &str) -> String {
+diff --git a/anylinuxfs/src/fsutil.rs b/anylinuxfs/src/fsutil.rs
+index 6448f37..2f26c90 100644
+--- a/anylinuxfs/src/fsutil.rs
++++ b/anylinuxfs/src/fsutil.rs
+@@ -1,5 +1,5 @@
+ use anyhow::Context;
+-use bstr::{B, BStr, BString, ByteSlice};
++use bstr::{BStr, BString, ByteSlice};
+ use common_utils::{PathExt, host_eprintln, host_println};
+ use derive_more::{Deref, DerefMut};
+ use rayon::prelude::*;
+@@ -310,6 +310,79 @@ mod dirtrie {
+     }
+ }
+
++// Host paths (including the root unmount path traversed by the trie)
++// must stay single, literal argv entries. Keep upstream's privilege policy.
++pub(crate) fn ntfsmac_mount_command(
++    opts: &[u8],
++    host: &[u8],
++    share: &[u8],
++    point: &Path,
++    elevate: bool,
++) -> Command {
++    let mut cmd = if elevate {
++        let mut sudo = Command::new("sudo");
++        sudo.args(["-S", "mount"]);
++        sudo
++    } else {
++        Command::new("mount")
++    };
++    let source = [host, b":", share].concat();
++    cmd.args(["-t", "nfs", "-o"])
++        .arg(OsStr::from_bytes(opts))
++        .arg(OsStr::from_bytes(&source))
++        .arg(point);
++    cmd
++}
++
++fn ntfsmac_unmount_command(point: &[u8]) -> Command {
++    #[cfg(target_os = "macos")]
++    let mut cmd = {
++        let mut diskutil = Command::new("diskutil");
++        diskutil.arg("unmount");
++        diskutil
++    };
++    #[cfg(target_os = "linux")]
++    let mut cmd = Command::new("umount");
++    cmd.arg(OsStr::from_bytes(point));
++    cmd
++}
++
++#[cfg(all(test, target_os = "macos"))]
++#[test]
++fn ntfsmac_mount_and_unmount_preserve_literal_path_arguments() {
++    let path = r#"/Volumes/相片 2026/旧照 (春季) "$1" %20📷"#;
++    let mount = |elevate| {
++        ntfsmac_mount_command(
++            b"soft,nosuid,nodev,nfc",
++            b"disk7.local",
++            b"/mnt/ntfsmac-disk7",
++            Path::new(path),
++            elevate,
++        )
++    };
++    let args = [
++        "-t",
++        "nfs",
++        "-o",
++        "soft,nosuid,nodev,nfc",
++        "disk7.local:/mnt/ntfsmac-disk7",
++        path,
++    ];
++    let regular = mount(false);
++    assert_eq!(regular.get_program(), "mount");
++    assert_eq!(regular.get_args().collect::<Vec<_>>(), args);
++    let elevated = mount(true);
++    assert_eq!(elevated.get_program(), "sudo");
++    assert_eq!(
++        elevated.get_args().take(2).collect::<Vec<_>>(),
++        ["-S", "mount"]
++    );
++    assert_eq!(elevated.get_args().skip(2).collect::<Vec<_>>(), args);
++    let unmount = ntfsmac_unmount_command(path.as_bytes());
++    assert_eq!(unmount.get_program(), "diskutil");
++    assert_eq!(unmount.get_args().collect::<Vec<_>>(), ["unmount", path]);
++}
++
+ fn parallel_mount_recursive(
+     vm_host: &[u8],
+     mnt_point_base: PathBuf,
+@@ -318,24 +391,14 @@ fn parallel_mount_recursive(
+     elevate: bool,
+ ) -> anyhow::Result<()> {
+     if let Some((rel_path, nfs_path)) = &trie.paths {
+-        let shell_script = [
+-            b"mount -t nfs -o ",
++        let status = ntfsmac_mount_command(
+             nfs_opts.as_bytes(),
+-            b" \"",
+             vm_host,
+-            b":",
+             nfs_path.as_bytes(),
+-            b"\" \"",
+-            mnt_point_base.join(rel_path).as_bytes(),
+-            b"\"",
+-        ]
+-        .concat();
+-        // host_println!("Running NFS mount command: `{}`", &shell_script);
+-
+-        // elevate if needed (e.g. mounting image under /Volumes)
+-        let cmdline = [B("sudo"), B("-S"), B("sh"), B("-c"), &shell_script].map(OsStr::from_bytes);
+-        let cmdline = if elevate { &cmdline[..] } else { &cmdline[2..] };
+-        let status = Command::new(cmdline[0]).args(&cmdline[1..]).status()?;
++            &mnt_point_base.join(rel_path),
++            elevate,
++        )
++        .status()?;
+
+         if !status.success() {
+             anyhow::bail!(
+@@ -388,20 +451,126 @@ pub fn mount_nfs_subdirs<'a>(
+     Ok(())
+ }
+
+-fn parallel_unmount_recursive(trie: &dirtrie::Node) -> anyhow::Result<()> {
+-    trie.children
++fn parallel_unmount_recursive_with<F>(trie: &dirtrie::Node, run: &F) -> anyhow::Result<()>
++where
++    F: Fn(&[u8]) -> std::io::Result<std::process::ExitStatus> + Sync,
++{
++    // Attempt every sibling and the parent even if one unmount fails, then surface
++    // any non-zero exit status or spawn error so callers never treat a failed
++    // unmount as safe for PF/route session teardown.
++    let mut failures: Vec<String> = trie
++        .children
+         .par_iter()
+-        .try_for_each(|(_, child)| parallel_unmount_recursive(child))?;
++        .map(|(_, child)| parallel_unmount_recursive_with(child, run))
++        .filter_map(Result::err)
++        .map(|err| err.to_string())
++        .collect();
+
+     if let Some((_, mount_path)) = &trie.paths {
+-        #[cfg(target_os = "macos")]
+-        let shell_script = format!("diskutil unmount \"{}\"", mount_path);
+-        #[cfg(target_os = "linux")]
+-        let shell_script = format!("umount \"{}\"", mount_path);
+-        // exit status ignored, we don't want to exit early if one unmount fails
+-        let _ = Command::new("sh").arg("-c").arg(&shell_script).status()?;
++        match run(mount_path.as_bytes()) {
++            Ok(status) if status.success() => {}
++            Ok(status) => failures.push(format!("unmount exited with {status}")),
++            Err(err) => match err.raw_os_error() {
++                Some(code) => failures.push(format!(
++                    "failed to invoke unmount: {:?} (os error {code})",
++                    err.kind()
++                )),
++                None => failures.push(format!("failed to invoke unmount: {:?}", err.kind())),
++            },
++        }
+     }
+-    Ok(())
++
++    if failures.is_empty() {
++        Ok(())
++    } else {
++        anyhow::bail!("{}", failures.join("; "))
++    }
++}
++
++fn parallel_unmount_recursive(trie: &dirtrie::Node) -> anyhow::Result<()> {
++    parallel_unmount_recursive_with(trie, &|mount_path| {
++        ntfsmac_unmount_command(mount_path).status()
++    })
++}
++
++#[cfg(all(test, target_os = "macos"))]
++#[test]
++fn ntfsmac_unmount_propagates_nonzero_exit_after_trying_siblings() {
++    use std::sync::Mutex;
++
++    let mut trie = dirtrie::Node::default();
++    trie.insert(Path::new(""), BStr::new("/Volumes/相片"));
++    trie.insert(Path::new("sub-a"), BStr::new("/Volumes/相片/sub-a"));
++    trie.insert(Path::new("sub-b"), BStr::new("/Volumes/相片/sub-b"));
++
++    // All succeed -> Ok(())
++    let ok = parallel_unmount_recursive_with(&trie, &|_| {
++        Command::new("/usr/bin/true").status()
++    });
++    assert!(ok.is_ok());
++
++    // Failing child still attempts sibling and parent, then returns Err without leaking paths.
++    let seen = Mutex::new(Vec::<Vec<u8>>::new());
++    let err = parallel_unmount_recursive_with(&trie, &|path| {
++        seen.lock().unwrap().push(path.to_vec());
++        if path.ends_with(b"sub-a") {
++            Command::new("/usr/bin/false").status()
++        } else {
++            Command::new("/usr/bin/true").status()
++        }
++    })
++    .unwrap_err();
++    let seen = seen.into_inner().unwrap();
++    assert_eq!(seen.len(), 3);
++    assert_eq!(seen.last().unwrap().as_slice(), "/Volumes/相片".as_bytes());
++    let msg = err.to_string();
++    assert!(msg.contains("unmount exited with"));
++    assert!(!msg.contains("/Volumes/相片"));
++
++    // Failing root alone also returns Err.
++    let mut single = dirtrie::Node::default();
++    single.insert(Path::new(""), BStr::new("/Volumes/相片"));
++    assert!(parallel_unmount_recursive_with(&single, &|_| {
++        Command::new("/usr/bin/false").status()
++    })
++    .is_err());
++
++    // Four-node tree combining two non-zero exits and one spawn error whose
++    // payload embeds the mount path: all four nodes run (children before
++    // parent), all three failures aggregate, and the path is never leaked.
++    let mut deep = dirtrie::Node::default();
++    deep.insert(Path::new(""), BStr::new("/Volumes/相片"));
++    deep.insert(Path::new("sub-a"), BStr::new("/Volumes/相片/sub-a"));
++    deep.insert(
++        Path::new("sub-a/leaf"),
++        BStr::new("/Volumes/相片/sub-a/leaf"),
++    );
++    deep.insert(Path::new("sub-b"), BStr::new("/Volumes/相片/sub-b"));
++    let deep_seen = Mutex::new(Vec::<Vec<u8>>::new());
++    let deep_err = parallel_unmount_recursive_with(&deep, &|path| {
++        deep_seen.lock().unwrap().push(path.to_vec());
++        if path.ends_with(b"leaf") {
++            Err(std::io::Error::new(
++                std::io::ErrorKind::NotFound,
++                String::from_utf8_lossy(path).into_owned(),
++            ))
++        } else if path.ends_with(b"sub-a") || path.ends_with(b"sub-b") {
++            Command::new("/usr/bin/false").status()
++        } else {
++            Command::new("/usr/bin/true").status()
++        }
++    })
++    .unwrap_err();
++    let deep_seen = deep_seen.into_inner().unwrap();
++    assert_eq!(deep_seen.len(), 4);
++    assert_eq!(deep_seen.last().unwrap().as_slice(), "/Volumes/相片".as_bytes());
++    let leaf_pos = deep_seen.iter().position(|p| p.ends_with(b"leaf")).unwrap();
++    let sub_a_pos = deep_seen.iter().position(|p| p.ends_with(b"sub-a")).unwrap();
++    assert!(leaf_pos < sub_a_pos);
++    let deep_msg = deep_err.to_string();
++    assert_eq!(deep_msg.matches("unmount exited with").count(), 2);
++    assert_eq!(deep_msg.matches("failed to invoke unmount: NotFound").count(), 1);
++    assert!(!deep_msg.contains("/Volumes/相片"));
+ }
+
+ pub fn unmount_nfs_subdirs<'a>(
+diff --git a/anylinuxfs/src/main.rs b/anylinuxfs/src/main.rs
+index b991940..da14991 100644
+--- a/anylinuxfs/src/main.rs
++++ b/anylinuxfs/src/main.rs
+@@ -409,6 +409,7 @@ pub(crate) fn load_mount_config(cmd: MountCmd) -> anyhow::Result<MountConfig> {
+         allow_remount,
+         vm_hostname,
+         custom_mount_point,
++        ntfsmac_export_name: None,
+         fs_driver,
+         assemble_raid,
+         bind_addr,
+diff --git a/anylinuxfs/src/settings.rs b/anylinuxfs/src/settings.rs
+index bc613f2..bae61fa 100644
+--- a/anylinuxfs/src/settings.rs
++++ b/anylinuxfs/src/settings.rs
+@@ -850,6 +850,10 @@ pub struct MountConfig {
+     pub allow_remount: bool,
+     pub vm_hostname: String,
+     pub custom_mount_point: Option<PathBuf>,
++    // Keep the guest export separate from the local Finder path. Persist it
++    // for status and unmount, while accepting older RuntimeInfo messages.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub ntfsmac_export_name: Option<String>,
+     pub fs_driver: Option<String>,
+     pub assemble_raid: bool,
+     pub bind_addr: Option<IpAddr>,
+@@ -882,6 +886,9 @@ impl MountConfig {
+     }
+
+     pub fn custom_mount_name(&self) -> Option<&OsStr> {
++        if let Some(name) = &self.ntfsmac_export_name {
++            return Some(OsStr::new(name));
++        }
+         self.custom_mount_point
+             .as_deref()
+             .map(|name| name.file_name().unwrap_or(OsStr::new("root")))
+diff --git a/anylinuxfs/src/vm.rs b/anylinuxfs/src/vm.rs
+index 07eee0a..e698549 100644
+--- a/anylinuxfs/src/vm.rs
++++ b/anylinuxfs/src/vm.rs
+@@ -448,7 +448,8 @@ pub(crate) fn start_vmproxy(
+         None => dev_info.auto_mount_name(),
+     };
+
+-    let custom_mount_point = config.custom_mount_point.is_some();
++    // -c tells vmproxy to use the supplied export verbatim, including aliases.
++    let custom_mount_point = config.custom_mount_name().is_some();
+     let assemble_raid = config.assemble_raid;
+
+     let mut bind_addrs = HashSet::new();
