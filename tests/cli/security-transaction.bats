@@ -414,3 +414,219 @@ STUB
   run grep -F 'security_teardown_session "$security_session"' "$REPO_ROOT/cli/commands/unmount.sh"
   [ "$status" -eq 0 ]
 }
+
+@test "pre-acquired PF token and VPN route are released or persisted when security_apply_for_mount rejects" {
+  unset NTFSMAC_SECURITY_ROUTE_INTERFACE_OVERRIDE
+  unset NTFSMAC_ROUTE_GUARD_INTERFACE_OVERRIDE
+  export NTFSMAC_SECURITY_BRIDGE_INTERFACE_OVERRIDE="bridge100"
+  cat > "$NTFSMAC_ROUTE_BIN" <<STUB
+#!/bin/bash
+echo "\$@" >> "$STUB_DIR/route.calls"
+if [[ "\$1 \$2 \$3" == "-n get 172.27.1.2" ]]; then
+  [[ -f "$STUB_DIR/route-added" ]] && echo 'interface: bridge100' || echo 'interface: utun4'
+elif [[ "\$1 \$2" == "add -host" ]]; then
+  touch "$STUB_DIR/route-added"
+elif [[ "\$1 \$2" == "delete -host" ]]; then
+  [[ -f "$STUB_DIR/fail-route-delete" ]] && exit 1
+  rm -f "$STUB_DIR/route-added"
+fi
+exit 0
+STUB
+  chmod +x "$NTFSMAC_ROUTE_BIN"
+
+  # Case A: rejection releases pre-acquired PF token and host route immediately.
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk9s1.local:/mnt/Test on /Volumes/Test (nfs, nodev, nosuid)"
+  run bash -c "
+    source '$SCRIPT'
+    SECURITY_PREPARED_ACTIVE=1
+    SECURITY_PREPARED_SESSION=disk2s1
+    SECURITY_PREPARED_ENDPOINT=172.27.1.2
+    SECURITY_PREPARED_SUBNET=172.27.1.0/30
+    SECURITY_PREPARED_INTERFACE=bridge100
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_PF_TOKEN=deadbeef123
+    SECURITY_PREPARED_PF_STATE=enforced
+    SECURITY_PREPARED_PF_REASON=PF_EVALUATED
+    SECURITY_PREPARED_ROUTE_OWNED=1
+    SECURITY_PREPARED_ROUTE_STATE=enforced
+    SECURITY_PREPARED_ROUTE_REASON=ROUTE_INSTALLED
+    touch '$STUB_DIR/route-added'
+    security_apply_for_mount disk2s1
+  "
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"security_private_link=unknown reason=PRIVATE_LINK_UNRESOLVED"* ]]
+  grep -Fq -- "-X deadbeef123" "$PFCTL_LOG"
+  grep -Fq -- "delete -host 172.27.1.2" "$STUB_DIR/route.calls"
+
+  # Case B: if immediate release fails on a shared-path rejection, persist full retryable ownership.
+  rm -f "$PFCTL_LOG" "$STUB_DIR/route.calls"
+  touch "$STUB_DIR/fail-route-delete" "$STUB_DIR/route-added"
+  cat > "$NTFSMAC_PFCTL_BIN" <<STUB
+#!/bin/bash
+echo "\$@" >> "$PFCTL_LOG"
+[[ "\$1" == "-X" && -f "$STUB_DIR/fail-pf-release" ]] && exit 1
+exit 0
+STUB
+  chmod +x "$NTFSMAC_PFCTL_BIN"
+  touch "$STUB_DIR/fail-pf-release"
+  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk2s1 on /Volumes/Test (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]
+/dev/disk9s1 on /Volumes/Test (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]"
+  run bash -c "
+    source '$SCRIPT'
+    SECURITY_PREPARED_ACTIVE=1
+    SECURITY_PREPARED_SESSION=disk2s1
+    SECURITY_PREPARED_ENDPOINT=172.27.1.2
+    SECURITY_PREPARED_SUBNET=172.27.1.0/30
+    SECURITY_PREPARED_INTERFACE=bridge100
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_PF_TOKEN=deadbeef999
+    SECURITY_PREPARED_PF_STATE=enforced
+    SECURITY_PREPARED_PF_REASON=PF_EVALUATED
+    SECURITY_PREPARED_ROUTE_OWNED=1
+    SECURITY_PREPARED_ROUTE_STATE=enforced
+    SECURITY_PREPARED_ROUTE_REASON=ROUTE_INSTALLED
+    security_apply_for_mount disk2s1
+  "
+  [ "$status" -eq 0 ]
+  grep -Fxq "pf_token=deadbeef999" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+  grep -Fxq "route_owned=1" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+  grep -Fxq "endpoint=172.27.1.2" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+  grep -Fxq "overall=notEnforced" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+  grep -Fxq "overall_reason=PREMOUNT_CLEANUP_PENDING" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+
+  # Subsequent teardown retries and releases both resources cleanly.
+  rm -f "$STUB_DIR/fail-pf-release" "$STUB_DIR/fail-route-delete" "$PFCTL_LOG" "$STUB_DIR/route.calls"
+  run bash -c "source '$SCRIPT'; security_teardown_session disk2s1"
+  [ "$status" -eq 0 ]
+  grep -Fq -- "-X deadbeef999" "$PFCTL_LOG"
+  grep -Fq -- "delete -host 172.27.1.2" "$STUB_DIR/route.calls"
+  [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
+}
+
+@test "security-status preserves notEnforced / PREMOUNT_CLEANUP_PENDING across shared-path and non-soft cleanup failures" {
+  unset NTFSMAC_SECURITY_ROUTE_INTERFACE_OVERRIDE NTFSMAC_ROUTE_GUARD_INTERFACE_OVERRIDE
+  export NTFSMAC_SECURITY_BRIDGE_INTERFACE_OVERRIDE="bridge100"
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk2s1.local:/mnt/Test on /Volumes/Test (nfs, nodev, nosuid)"
+  cat > "$NTFSMAC_PFCTL_BIN" <<STUB
+#!/bin/bash
+[[ "\$1" == "-X" ]] && exit 1
+exit 0
+STUB
+  cat > "$NTFSMAC_ROUTE_BIN" <<STUB
+#!/bin/bash
+if [[ "\$1 \$2 \$3" == "-n get 172.27.1.2" ]]; then
+  echo 'interface: bridge100'
+  exit 0
+fi
+[[ "\$1 \$2" == "delete -host" ]] && exit 1
+exit 0
+STUB
+  chmod +x "$NTFSMAC_PFCTL_BIN" "$NTFSMAC_ROUTE_BIN"
+
+  # 1) Shared-path rejection with failed premount cleanup -> security-status preserves PREMOUNT_CLEANUP_PENDING
+  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk2s1 on /Volumes/Test (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]
+/dev/disk9s1 on /Volumes/Test (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]"
+  run bash -c "
+    source '$SCRIPT'
+    SECURITY_PREPARED_ACTIVE=1
+    SECURITY_PREPARED_SESSION=disk2s1
+    SECURITY_PREPARED_ENDPOINT=172.27.1.2
+    SECURITY_PREPARED_SUBNET=172.27.1.0/30
+    SECURITY_PREPARED_INTERFACE=bridge100
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_PF_TOKEN=aabbcc01
+    SECURITY_PREPARED_PF_STATE=enforced
+    SECURITY_PREPARED_PF_REASON=PF_EVALUATED
+    SECURITY_PREPARED_ROUTE_OWNED=1
+    SECURITY_PREPARED_ROUTE_STATE=enforced
+    SECURITY_PREPARED_ROUTE_REASON=ROUTE_INSTALLED
+    security_apply_for_mount disk2s1
+  "
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"security_overall=notEnforced reason=PREMOUNT_CLEANUP_PENDING"* ]]
+
+  run "$REPO_ROOT/cli/lib/security-status.sh" disk2s1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"security_overall=notEnforced reason=PREMOUNT_CLEANUP_PENDING"* ]]
+
+  # 2) Non-soft mount rejection with failed premount cleanup -> security-status preserves PREMOUNT_CLEANUP_PENDING
+  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk2s1 on /Volumes/Test (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]"
+  export NTFSMAC_SECURITY_NFSSTAT_OUTPUT="/Volumes/Test from disk2s1.local:/mnt/Test
+  -- Current mount parameters:
+     NFS parameters: vers=3,tcp,hard,intr,nolocks"
+  run bash -c "
+    source '$SCRIPT'
+    SECURITY_PREPARED_ACTIVE=1
+    SECURITY_PREPARED_SESSION=disk2s1
+    SECURITY_PREPARED_ENDPOINT=172.27.1.2
+    SECURITY_PREPARED_SUBNET=172.27.1.0/30
+    SECURITY_PREPARED_INTERFACE=bridge100
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_PF_TOKEN=aabbcc02
+    SECURITY_PREPARED_PF_STATE=enforced
+    SECURITY_PREPARED_PF_REASON=PF_EVALUATED
+    SECURITY_PREPARED_ROUTE_OWNED=0
+    SECURITY_PREPARED_ROUTE_STATE=notRequired
+    SECURITY_PREPARED_ROUTE_REASON=ROUTE_ALREADY_PRIVATE
+    security_apply_for_mount disk2s1
+  "
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"security_overall=notEnforced reason=PREMOUNT_CLEANUP_PENDING"* ]]
+
+  run "$REPO_ROOT/cli/lib/security-status.sh" disk2s1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"security_overall=notEnforced reason=PREMOUNT_CLEANUP_PENDING"* ]]
+
+  # 3) Direct security_abort_prepared_mount where anchor flush & route delete succeed (route_owned=0)
+  #    and ONLY PF token -X release fails -> independent security-status.sh still preserves pending reason
+  cat > "$NTFSMAC_PFCTL_BIN" <<STUB
+#!/bin/bash
+if [[ "\$1" == "-X" ]]; then
+  exit 1
+elif [[ "\$1" == "-s" && "\$2" == "info" ]]; then
+  echo "Status: Enabled"
+  exit 0
+elif [[ "\$1" == "-a" && "\$3" == "-sr" ]]; then
+  # Anchor rules already flushed cleanly
+  exit 0
+fi
+exit 0
+STUB
+  cat > "$NTFSMAC_ROUTE_BIN" <<STUB
+#!/bin/bash
+if [[ "\$1 \$2 \$3" == "-n get 172.27.1.2" ]]; then
+  echo 'interface: bridge100'
+  exit 0
+fi
+exit 0
+STUB
+  chmod +x "$NTFSMAC_PFCTL_BIN" "$NTFSMAC_ROUTE_BIN"
+
+  run bash -c "
+    source '$SCRIPT'
+    SECURITY_PREPARED_ACTIVE=1
+    SECURITY_PREPARED_SESSION=disk2s1
+    SECURITY_PREPARED_ENDPOINT=172.27.1.2
+    SECURITY_PREPARED_SUBNET=172.27.1.0/30
+    SECURITY_PREPARED_INTERFACE=bridge100
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_PF_TOKEN=aabbcc03
+    SECURITY_PREPARED_PF_STATE=enforced
+    SECURITY_PREPARED_PF_REASON=PF_EVALUATED
+    SECURITY_PREPARED_ROUTE_OWNED=1
+    SECURITY_PREPARED_ROUTE_STATE=enforced
+    SECURITY_PREPARED_ROUTE_REASON=ROUTE_INSTALLED
+    security_abort_prepared_mount disk2s1
+  "
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"security_prepare_cleanup=notEnforced reason=PREMOUNT_CLEANUP_PENDING"* ]]
+  grep -Fxq "route_owned=0" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+  grep -Fxq "pf_token=aabbcc03" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+
+  run "$REPO_ROOT/cli/lib/security-status.sh" disk2s1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"security_pf_policy=notEnforced reason=PREMOUNT_CLEANUP_PENDING"* ]]
+  [[ "$output" == *"security_vpn_route=unknown reason=PREMOUNT_CLEANUP_PENDING"* ]]
+  [[ "$output" == *"security_overall=notEnforced reason=PREMOUNT_CLEANUP_PENDING"* ]]
+  [[ "$output" != *"PF_ANCHOR_MISSING"* && "$output" != *"STATE_INVALID"* ]]
+}

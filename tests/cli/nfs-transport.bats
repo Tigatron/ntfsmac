@@ -79,3 +79,35 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   [ "$status" -ne 0 ]
   [[ "$output" == *"loopback NFS listener"* ]]
 }
+
+@test "whole-disk .local soft mounts (with or without suffix) pass the live transport gate" {
+  export NTFSMAC_LIVE_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on /Volumes/移动 硬盘 (nfs, nodev, nosuid)
+disk9-1.local:/mnt/ntfsmac-disk9 on /Volumes/备份盘 (nfs, nodev, nosuid)"
+  export NTFSMAC_LIVE_NFSSTAT_OUTPUT="/Volumes/移动 硬盘 from disk8.local:/mnt/ntfsmac-disk8
+  -- Current mount parameters:
+     NFS parameters: vers=3,tcp,soft,intr,nolocks
+/Volumes/备份盘 from disk9-1.local:/mnt/ntfsmac-disk9
+  -- Current mount parameters:
+     NFS parameters: vers=3,tcp,soft,intr,nolocks"
+
+  run "$SCRIPT"
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS — 2 ntfsmac mount(s)"* ]]
+}
+
+@test "a hard whole-disk mount alongside a soft partitioned mount fails the live transport gate" {
+  export NTFSMAC_LIVE_MOUNT_OUTPUT="disk8s1.local:/mnt/Test on /Volumes/Test (nfs, nodev, nosuid)
+disk9-1.local:/mnt/Whole on /Volumes/Whole (nfs, nodev, nosuid)"
+  export NTFSMAC_LIVE_NFSSTAT_OUTPUT="/Volumes/Test from disk8s1.local:/mnt/Test
+  -- Current mount parameters:
+     NFS parameters: vers=3,tcp,soft,intr,nolocks
+/Volumes/Whole from disk9-1.local:/mnt/Whole
+  -- Current mount parameters:
+     NFS parameters: vers=3,tcp,hard,intr,nolocks"
+
+  run "$SCRIPT"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not soft"* ]]
+}

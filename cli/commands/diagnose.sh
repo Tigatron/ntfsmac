@@ -86,6 +86,8 @@ source "$SCRIPT_DIR/../lib/resolve-vendor-bin.sh"
 if [[ -z "${NTFSMAC_PREFIX:-}" && -n "$RESOLVE_VENDOR_BIN_SELF_PREFIX" ]]; then PREFIX="$RESOLVE_VENDOR_BIN_SELF_PREFIX"; fi
 # shellcheck source=../lib/vm-sizing.sh
 source "$SCRIPT_DIR/../lib/vm-sizing.sh"
+# shellcheck source=../lib/mount-table.sh
+source "$SCRIPT_DIR/../lib/mount-table.sh"
 check_root_resolution() {
   if [[ -n "${NTFSMAC_ANYLINUXFS_BIN:-}" ]] \
      || NTFSMAC_EFFECTIVE_UID=0 NTFSMAC_ALLOW_UNSAFE_PATH=0 resolve_vendor_bin anylinuxfs >/dev/null; then
@@ -430,25 +432,33 @@ check_network_helper() {
 
 check_nfs_transport_contract() {
   local helper="$1" bridge="$2" mounts="$3" nfs_parameters="$4"
-  local line source host mount_point resolved route_interface listener_count identified=0
+  local line source host resolved route_interface listener_count identified=0
 
   # Classify only ntfsmac's stable synthetic hostnames. An unrelated NAS mount must not degrade
   # ntfsmac health merely because it also uses NFS.
-  while IFS= read -r line; do
+  while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -n "$line" ]] || continue
     source="${line%% on *}"
     [[ "$source" != "$line" ]] || continue
     host="${source%%:*}"
-    if [[ "$host" =~ ^disk[0-9]+(s[0-9]+)?(-[0-9]+)?\.local$ ]]; then
-      :
-    elif [[ "$helper" == "vmnet" && "$host" =~ ^172\.(1[6-9]|2[0-9]|3[0-1])\.[0-9]+\.[0-9]+$ ]]; then
-      :
-    elif [[ "$helper" == "gvproxy" && "$host" =~ ^127\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      :
+    if ntfsmac_is_local_nfs_host "$host"; then
+      identified=$((identified + 1))
+      if ! ntfsmac_is_owned_nfs_source "$source" 0; then
+        printf 'unverified\n'
+        return
+      fi
+    elif [[ "$helper" == "vmnet" ]] && ntfsmac_parse_nfs_source "$source" \
+      && ntfsmac_is_vmnet_ip "$NTFSMAC_NFS_HOST" \
+      && ntfsmac_is_valid_mnt_export "$NTFSMAC_NFS_EXPORT"; then
+      host="$NTFSMAC_NFS_HOST"
+      identified=$((identified + 1))
+    elif [[ "$helper" == "gvproxy" ]] && ntfsmac_parse_nfs_source "$source" \
+      && [[ "$NTFSMAC_NFS_HOST" =~ ^127\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      host="$NTFSMAC_NFS_HOST"
+      identified=$((identified + 1))
     else
       continue
     fi
-    identified=$((identified + 1))
 
     if [[ "$helper" == "gvproxy" ]]; then
       printf 'loopback_proxy\n'
@@ -461,9 +471,7 @@ check_nfs_transport_contract() {
       return
     fi
 
-    mount_point="${line#* on }"
-    mount_point="${mount_point%% (nfs*}"
-    if ! nfs_mount_is_soft "$source" "$mount_point" "$nfs_parameters"; then
+    if ! ntfsmac_verify_nfs_line "$source" "$line" "$mounts" "$nfs_parameters"; then
       printf 'unverified\n'
       return
     fi
@@ -481,9 +489,14 @@ check_nfs_transport_contract() {
       printf 'loopback_proxy\n'
       return
     fi
-    resolved="$(printf '%s\n' "$resolved" \
-      | grep -E '^172\.(1[6-9]|2[0-9]|3[0-1])\.[0-9]+\.[0-9]+$' \
-      | sed -n '1p')"
+    local candidate_ip="" valid_ip=""
+    while IFS= read -r candidate_ip; do
+      if ntfsmac_is_vmnet_ip "$candidate_ip"; then
+        valid_ip="$candidate_ip"
+        break
+      fi
+    done <<< "$resolved"
+    resolved="$valid_ip"
     [[ -n "$resolved" ]] || { printf 'unverified\n'; return; }
 
     route_interface="${NTFSMAC_ROUTE_INTERFACE_OVERRIDE-}"
@@ -515,24 +528,6 @@ check_nfs_transport_contract() {
   else
     printf 'unverified\n'
   fi
-}
-
-# `/sbin/mount -t nfs` on current macOS releases reports only generic VFS flags and can omit
-# NFS-specific parameters such as `soft`, even when the kernel mount is demonstrably soft.
-# `nfsstat -m` is the authoritative effective-parameter view. Match the exact mount header so a
-# soft unrelated NAS mount cannot accidentally validate an ntfsmac mount.
-nfs_mount_is_soft() {
-  local source="$1" mount_point="$2" nfs_parameters="$3"
-  awk -v header="$mount_point from $source" '
-    $0 == header { in_mount = 1; next }
-    in_mount && $0 !~ /^[[:space:]]/ { exit }
-    in_mount && /NFS parameters:/ {
-      parameters = $0
-      gsub(/[[:space:]]/, "", parameters)
-      if (parameters ~ /(^|,)soft(,|$)/) soft = 1
-    }
-    END { exit soft ? 0 : 1 }
-  ' <<< "$nfs_parameters"
 }
 
 current_mounts() {

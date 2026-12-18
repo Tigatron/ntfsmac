@@ -3,6 +3,9 @@
 # fixed result tokens: no device name, volume label, mount path, hostname, address, route, or PID.
 set -euo pipefail
 
+# shellcheck source=../../cli/lib/mount-table.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)/cli/lib/mount-table.sh"
+
 fail() {
   printf 'verify-nfs-transport: FAIL — %s\n' "$1" >&2
   exit 1
@@ -40,35 +43,26 @@ fi
 [[ "$listener_count" == "0" ]] || fail "a loopback NFS listener is active"
 
 checked=0
-while IFS= read -r line; do
+while IFS= read -r line || [[ -n "$line" ]]; do
   [[ -n "$line" ]] || continue
   source="${line%% on *}"
   [[ "$source" != "$line" ]] || continue
   host="${source%%:*}"
 
-  # ntfsmac normally uses `<device>.local`; raw addresses are accepted only when they fall inside
-  # the audited anylinuxfs vmnet pool, covering mDNS registration fallback without broadening the
-  # contract to arbitrary private networks.
-  is_ntfsmac=0
-  if [[ "$host" =~ ^disk[0-9]+s[0-9]+(-[0-9]+)?\.local$ ]]; then
-    is_ntfsmac=1
-  elif [[ "$host" =~ ^172\.(1[6-9]|2[0-9]|3[0-1])\.[0-9]+\.[0-9]+$ ]]; then
-    is_ntfsmac=1
+  # ntfsmac normally uses `<device>.local` (whole-disk or partitioned); raw addresses are
+  # accepted only when they fall inside the audited anylinuxfs vmnet pool and export under
+  # `/mnt/<name>`, covering mDNS registration fallback without broadening the contract to
+  # arbitrary corporate 172.16/12 NAS mounts. Any `.local` hostname with an invalid export
+  # shape or mismatched `ntfsmac-<dev>` alias fails closed immediately.
+  if ntfsmac_is_local_nfs_host "$host"; then
+    ntfsmac_is_owned_nfs_source "$source" 0 \
+      || fail "an ntfsmac NFS mount has an invalid export or mismatched device alias"
+  else
+    ntfsmac_is_owned_nfs_source "$source" 0 || continue
   fi
-  [[ "$is_ntfsmac" -eq 1 ]] || continue
+  host="$NTFSMAC_NFS_HOST"
 
-  mount_point="${line#* on }"
-  mount_point="${mount_point%% (nfs*}"
-  if ! awk -v header="$mount_point from $source" '
-    $0 == header { in_mount = 1; next }
-    in_mount && $0 !~ /^[[:space:]]/ { exit }
-    in_mount && /NFS parameters:/ {
-      parameters = $0
-      gsub(/[[:space:]]/, "", parameters)
-      if (parameters ~ /(^|,)soft(,|$)/) soft = 1
-    }
-    END { exit soft ? 0 : 1 }
-  ' <<< "$nfsstat_output"; then
+  if ! ntfsmac_verify_nfs_line "$source" "$line" "$mount_output" "$nfsstat_output"; then
     fail "an ntfsmac NFS mount is not soft"
   fi
 
@@ -80,7 +74,7 @@ while IFS= read -r line; do
       resolved="$(/usr/bin/dscacheutil -q host -a name "$host" 2>/dev/null | awk '/^ip_address: / { print $2; exit }')"
     fi
   fi
-  [[ "$resolved" =~ ^172\.(1[6-9]|2[0-9]|3[0-1])\.[0-9]+\.[0-9]+$ ]] \
+  ntfsmac_is_vmnet_ip "$resolved" \
     || fail "an ntfsmac endpoint is outside the vmnet pool"
 
   route_interface="${NTFSMAC_LIVE_ROUTE_INTERFACE_OVERRIDE-}"

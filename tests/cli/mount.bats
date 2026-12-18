@@ -439,7 +439,7 @@ STUB
   export NTFSMAC_DEFAULT_INTERFACE_OVERRIDE="utun4"
   export NTFSMAC_SECURITY_RESOLVED_IP_OVERRIDE="172.27.1.2"
   export NTFSMAC_SECURITY_BRIDGE_INTERFACE_OVERRIDE="bridge100"
-  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk2s1 on /Volumes/Test (ntfs-3g, soft) VM[cpus: 1, ram: 512 MiB]"
+  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk2s1 on /Volumes/Test (ntfs-3g, soft, mounted by test) VM[cpus: 1, ram: 512 MiB]"
   export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk2s1.local:/mnt/Test on /Volumes/Test (nfs, soft)"
   export NTFSMAC_SECURITY_NFSSTAT_OUTPUT="/Volumes/Test from disk2s1.local:/mnt/Test
   -- Current mount parameters:
@@ -613,6 +613,7 @@ STUB
   cp "$REPO_ROOT/cli/lib/run-with-progress.sh" "$isolated_cli/lib/"
   cp "$REPO_ROOT/cli/lib/resolve-vendor-bin.sh" "$isolated_cli/lib/"
   cp "$REPO_ROOT/cli/lib/list-drives.sh" "$isolated_cli/lib/"
+  cp "$REPO_ROOT/cli/lib/mount-table.sh" "$isolated_cli/lib/"
   cp "$REPO_ROOT/cli/lib/interactive-select.sh" "$isolated_cli/lib/"
   cp "$REPO_ROOT/cli/lib/security-transaction.sh" "$isolated_cli/lib/"
   cp "$REPO_ROOT/cli/lib/pf-teardown.sh" "$isolated_cli/lib/"
@@ -634,7 +635,7 @@ STUB
   export NTFSMAC_DEFAULT_INTERFACE_OVERRIDE="utun4"
   export NTFSMAC_SECURITY_RESOLVED_IP_OVERRIDE="172.27.1.2"
   export NTFSMAC_SECURITY_BRIDGE_INTERFACE_OVERRIDE="bridge100"
-  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk2s1 on /Volumes/Test (ntfs-3g, soft) VM[cpus: 1, ram: 512 MiB]"
+  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk2s1 on /Volumes/Test (ntfs-3g, soft, mounted by test) VM[cpus: 1, ram: 512 MiB]"
   export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk2s1.local:/mnt/Test on /Volumes/Test (nfs, soft)"
   export NTFSMAC_SECURITY_NFSSTAT_OUTPUT="/Volumes/Test from disk2s1.local:/mnt/Test
   -- Current mount parameters:

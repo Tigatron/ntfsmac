@@ -71,7 +71,7 @@ STATE
 @test "no argument reconciles only stale sessions and preserves active protection" {
   write_state disk2s1 172.27.1.2 A1B2 1
   write_state disk3s1 172.27.1.6 C3D4 1
-  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk3s1 on /Volumes/Active (ntfs-3g, soft)"
+  export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk3s1 on /Volumes/Active (ntfs-3g, soft, mounted by test) VM[cpus: 2, ram: 512 MiB]"
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]

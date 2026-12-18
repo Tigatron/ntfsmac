@@ -16,6 +16,8 @@ source "$SECURITY_LIB_DIR/route-guard.sh"
 # shellcheck source=run-with-progress.sh
 # shellcheck disable=SC1091
 source "$SECURITY_LIB_DIR/run-with-progress.sh"
+# shellcheck source=mount-table.sh
+source "$SECURITY_LIB_DIR/mount-table.sh"
 
 SECURITY_STATE_DIR="${NTFSMAC_SECURITY_STATE_DIR:-/var/run/ntfsmac/security}"
 SECURITY_PFCTL_BIN="${NTFSMAC_PFCTL_BIN:-/sbin/pfctl}"
@@ -80,6 +82,15 @@ security_status_output() {
   trap 'rm -f -- "$status_tmp"; trap - TERM; kill -TERM $$' TERM
   if run_with_progress "${NTFSMAC_SECURITY_STATUS_TIMEOUT:-5}" 10 "security-status" \
     "$status_tmp" "$SECURITY_ANYLINUXFS_BIN" status; then
+    # Real `anylinuxfs status` terminates every non-empty row with a newline (`println!`).
+    # Check the final raw byte via `od` (pure ASCII output, immune to partial UTF-8 sequences
+    # that make BSD `tr` fail with "Illegal byte sequence"): missing 0x0a means truncation (rc=2).
+    if [[ -s "$status_tmp" ]] \
+      && [[ "$(/usr/bin/tail -c 1 "$status_tmp" | /usr/bin/od -An -tx1 | /usr/bin/tr -d '[:space:]')" != "0a" ]]; then
+      rm -f "$status_tmp"
+      trap - INT TERM
+      return 2
+    fi
     /bin/cat "$status_tmp"
     rm -f "$status_tmp"
     trap - INT TERM
@@ -106,54 +117,131 @@ security_nfsstat_output() {
   fi
 }
 
-security_mount_point_for_session() {
-  local session="$1" line status_output
-  status_output="$(security_status_output)" || return 1
-  while IFS= read -r line; do
-    case "$line" in
-      "/dev/$session on "*)
-        line="${line#"/dev/$session on "}"
-        printf '%s\n' "${line%% (*}"
-        return 0
-        ;;
-    esac
+# anylinuxfs status (`main.rs::run_status`) unconditionally emits:
+#   `/dev/<disk> on <mount_point> (<info>, mounted by <user>) VM[cpus: <N>, ram: <M> MiB]`
+# Requiring both `mounted by <user>` and the complete `VM[cpus: ..., ram: ... MiB]` suffix
+# ensures that a parenthesized volume name — even one mimicking options text such as
+# `/Volumes/相片 2026 (ntfs-3g, soft)` or `(mounted by test)` — or a line truncated before
+# the VM suffix can never be misparsed as a complete status row.
+security_parse_mount_status() {
+  local line="$1" session="" point="" opts=""
+  local pattern='^/dev/(disk[0-9]+(s[0-9]+)?) on (/.+) \(([^()]+)\) VM\[cpus: [0-9]+, ram: [0-9]+ MiB\]$'
+  local opts_mounted_by_re='(^|, )mounted by [^(),]+$'
+  [[ "$line" =~ $pattern ]] || return 1
+  session="${BASH_REMATCH[1]}"
+  point="${BASH_REMATCH[3]}"
+  opts="${BASH_REMATCH[4]}"
+  [[ "$opts" =~ $opts_mounted_by_re ]] || return 1
+  SECURITY_STATUS_SESSION="$session"
+  SECURITY_STATUS_POINT="$point"
+}
+
+# Validate that an entire `anylinuxfs status` snapshot forms a global one-to-one
+# bijection between BSD session IDs and mount points (both raw UTF-8 and Unicode
+# canonical forms). Truly empty output is valid; every non-empty line must be a
+# complete BSD status row (or a complete non-BSD upstream image row, including
+# relative paths and paths containing spaces), so any truncated prefix or
+# unrecognized output fails closed.
+security_status_validate_bijection() {
+  local status_output="$1"
+  local -a sessions=() points=() canons=()
+  local line canon i j count non_bsd_opts=""
+  local non_bsd_status_re='^([^[:space:]].*) on (/.+) \(([^()]+)\) VM\[cpus: [0-9]+, ram: [0-9]+ MiB\]$'
+  local non_bsd_opts_re='(^|, )mounted by [^(),]+$'
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    if security_parse_mount_status "$line"; then
+      canon="$(ntfsmac_canonical_path "$(_ntfsmac_trim_trailing_slashes "$SECURITY_STATUS_POINT")")" || return 1
+      sessions+=("$SECURITY_STATUS_SESSION")
+      points+=("$SECURITY_STATUS_POINT")
+      canons+=("$canon")
+    elif [[ "$line" != /dev/disk* && "$line" =~ $non_bsd_status_re ]]; then
+      non_bsd_opts="${BASH_REMATCH[3]}"
+      [[ "$non_bsd_opts" =~ $non_bsd_opts_re ]] || return 1
+      continue
+    else
+      return 1
+    fi
   done <<< "$status_output"
+
+  count=${#sessions[@]}
+  i=0
+  while (( i < count )); do
+    j=$((i + 1))
+    while (( j < count )); do
+      if [[ "${sessions[$i]}" == "${sessions[$j]}" \
+        || "${points[$i]}" == "${points[$j]}" \
+        || "${canons[$i]}" == "${canons[$j]}" ]]; then
+        return 1
+      fi
+      j=$((j + 1))
+    done
+    i=$((i + 1))
+  done
+  return 0
+}
+
+# Resolve a global one-to-one mapping between BSD session IDs and mount points
+# from a single `anylinuxfs status` snapshot. Any duplicate session, shared exact
+# or canonical mount point, or malformed device row anywhere in the snapshot
+# causes lookup in either direction to fail closed.
+_security_status_bijection_lookup() {
+  local mode="$1" needle="$2" status_output="$3"
+  local -a sessions=() points=()
+  local line idx
+  security_status_validate_bijection "$status_output" || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    security_parse_mount_status "$line" || continue
+    sessions+=("$SECURITY_STATUS_SESSION")
+    points+=("$SECURITY_STATUS_POINT")
+  done <<< "$status_output"
+  [[ ${#sessions[@]} -gt 0 ]] || return 1
+
+  if [[ "$mode" == "session" ]]; then
+    for idx in "${!sessions[@]}"; do
+      if [[ "${sessions[$idx]}" == "$needle" ]]; then
+        printf '%s\n' "${points[$idx]}"
+        return 0
+      fi
+    done
+    return 1
+  elif [[ "$mode" == "point" ]]; then
+    for idx in "${!points[@]}"; do
+      if [[ "${points[$idx]}" == "$needle" ]]; then
+        printf '%s\n' "${sessions[$idx]}"
+        return 0
+      fi
+    done
+    return 1
+  fi
   return 1
 }
 
+security_mount_point_for_session() {
+  local session="$1" status_output point
+  security_valid_session "$session" || return 1
+  status_output="$(security_status_output)" || return 1
+  point="$(_security_status_bijection_lookup "session" "$session" "$status_output")" || return 1
+  ntfsmac_is_safe_mount_path "$point" || return 1
+  printf '%s\n' "$point"
+}
+
 security_session_for_target() {
-  local target="${1:-}" line status_output prefix remainder
+  local target="${1:-}" status_output
   if security_valid_session "$target"; then
     printf '%s\n' "$target"
     return 0
   fi
-  [[ "$target" == /Volumes/* && "$target" != *..* ]] || return 1
+  ntfsmac_is_safe_volumes_path "$target" || return 1
   status_output="$(security_status_output)" || return 1
-  while IFS= read -r line; do
-    [[ "$line" == /dev/disk*s*" on "* ]] || continue
-    prefix="${line%% on *}"
-    remainder="${line#* on }"
-    [[ "${remainder%% (*}" == "$target" ]] || continue
-    prefix="${prefix#/dev/}"
-    security_valid_session "$prefix" || return 1
-    printf '%s\n' "$prefix"
-    return 0
-  done <<< "$status_output"
-  return 1
+  _security_status_bijection_lookup "point" "$target" "$status_output"
 }
 
 security_source_for_mount_point() {
-  local mount_point="$1" line source remainder
-  while IFS= read -r line; do
-    [[ -n "$line" ]] || continue
-    source="${line%% on *}"
-    [[ "$source" != "$line" ]] || continue
-    remainder="${line#* on }"
-    [[ "${remainder%% (nfs*}" == "$mount_point" ]] || continue
-    printf '%s\n' "$source"
-    return 0
-  done <<< "$(security_mount_output)"
-  return 1
+  local mounts
+  mounts="$(security_mount_output)" || return 1
+  ntfsmac_unique_nfs_source "$1" "$mounts"
 }
 
 security_resolve_host() {
@@ -166,6 +254,7 @@ security_resolve_host() {
     resolved="$("$SECURITY_DSCACHEUTIL_BIN" -q host -a name "$host" 2>/dev/null \
       | awk '/^ip_address: / { print $2; exit }')"
   fi
+  ntfsmac_is_vmnet_ip "$resolved" || return 1
   route_guard_valid_endpoint "$resolved" || return 1
   printf '%s\n' "$resolved"
 }
@@ -365,30 +454,24 @@ security_abort_prepared_mount() {
     return 0
   fi
 
+  local pending_route_state pending_pf_state
+  pending_route_state="$([[ "$route_owned" == "1" ]] && printf notEnforced || printf unknown)"
+  pending_pf_state="$([[ -n "$token" ]] && printf notEnforced || printf unknown)"
   SECURITY_PREPARED_PF_TOKEN="$token"
   SECURITY_PREPARED_ROUTE_OWNED="$route_owned"
   security_write_state "$session" "$SECURITY_PREPARED_ENDPOINT" "$SECURITY_PREPARED_SUBNET" \
     "$SECURITY_PREPARED_INTERFACE" "$SECURITY_PREPARED_ANCHOR" "$token" "$route_owned" \
-    "unknown" "PREMOUNT_ABORTED" "$SECURITY_PREPARED_ROUTE_STATE" \
-    "PREMOUNT_CLEANUP_PENDING" "$SECURITY_PREPARED_PF_STATE" \
+    "unknown" "PREMOUNT_ABORTED" "$pending_route_state" \
+    "PREMOUNT_CLEANUP_PENDING" "$pending_pf_state" \
     "PREMOUNT_CLEANUP_PENDING" "notEnforced" "PREMOUNT_CLEANUP_PENDING" || true
   printf 'security_prepare_cleanup=notEnforced reason=PREMOUNT_CLEANUP_PENDING\n'
   return 1
 }
 
 security_mount_is_soft() {
-  local source="$1" mount_point="$2" parameters
-  parameters="$(security_nfsstat_output)"
-  awk -v header="$mount_point from $source" '
-    $0 == header { in_mount = 1; next }
-    in_mount && $0 !~ /^[[:space:]]/ { exit }
-    in_mount && /NFS parameters:/ {
-      value = $0
-      gsub(/[[:space:]]/, "", value)
-      if (value ~ /(^|,)soft(,|$)/) soft = 1
-    }
-    END { exit soft ? 0 : 1 }
-  ' <<< "$parameters"
+  local parameters
+  parameters="$(security_nfsstat_output)" || return 1
+  ntfsmac_nfs_mount_is_soft "$1" "$2" "$parameters"
 }
 
 security_write_state() {
@@ -561,7 +644,7 @@ security_apply_for_mount() {
   local route_state="unknown" route_reason="ROUTE_UNMEASURED" route_owned="0"
   local pf_state="unknown" pf_reason="PF_UNMEASURED" token=""
   local overall="unknown" overall_reason="SECURITY_UNMEASURED" prepared_match="0"
-  local prepared_cleanup_failed="0"
+  local prepared_handled="0" prepared_cleanup_failed="0"
 
   security_valid_session "$session" || return 1
   # macOS's root `anchor "com.apple/*"` evaluates direct children only. Keep every session
@@ -569,7 +652,33 @@ security_apply_for_mount() {
   anchor="$SECURITY_ANCHOR_PREFIX$session"
   mount_point="$(security_mount_point_for_session "$session")" || mount_point=""
   source="$(security_source_for_mount_point "$mount_point")" || source=""
-  host="${source%%:*}"
+  host=""
+  if [[ -n "$source" ]]; then
+    local source_device="" export_device=""
+    if ! ntfsmac_is_owned_nfs_source "$source" 0; then
+      # Reject malformed sources (`disk9.local:share`, `disk9.local:2000:/mnt/Test`),
+      # non-`/mnt/<name>` exports (`.local` or raw IP), mismatched `.local` aliases,
+      # and unrelated third-party NFS hosts even if DNS resolves into 172.16/12.
+      source=""
+      host=""
+    else
+      host="$NTFSMAC_NFS_HOST"
+      if ntfsmac_is_local_nfs_host "$host"; then
+        source_device="$(ntfsmac_nfs_source_device "$source" || true)"
+        if [[ -z "$source_device" || "$source_device" != "$session" ]]; then
+          source=""
+          host=""
+        fi
+      else
+        # Raw vmnet IP fallback must never carry another BSD device's `ntfsmac-<dev>` alias.
+        export_device="$(ntfsmac_nfs_export_device "$source" || true)"
+        if [[ -n "$export_device" && "$export_device" != "$session" ]]; then
+          source=""
+          host=""
+        fi
+      fi
+    fi
+  fi
   endpoint="$(security_resolve_host "$host")" || endpoint=""
   subnet="$(security_subnet_for_ip "$endpoint")" || subnet=""
   local bridge_status=0
@@ -591,6 +700,7 @@ security_apply_for_mount() {
       private_reason="PRIVATE_VMNET_SOFT"
 
       if [[ "$SECURITY_PREPARED_ACTIVE" == "1" ]]; then
+        prepared_handled="1"
         if [[ "$SECURITY_PREPARED_SESSION" == "$session" \
           && "$SECURITY_PREPARED_ENDPOINT" == "$endpoint" \
           && "$SECURITY_PREPARED_SUBNET" == "$subnet" \
@@ -620,10 +730,16 @@ security_apply_for_mount() {
         pf_reason="$SECURITY_PF_REASON"
         token="$SECURITY_PF_TOKEN"
       elif [[ "$prepared_cleanup_failed" == "1" ]]; then
-        route_state="$SECURITY_PREPARED_ROUTE_STATE"
+        if [[ "$SECURITY_PREPARED_SESSION" == "$session" ]]; then
+          endpoint="$SECURITY_PREPARED_ENDPOINT"
+          subnet="$SECURITY_PREPARED_SUBNET"
+          interface="$SECURITY_PREPARED_INTERFACE"
+          anchor="$SECURITY_PREPARED_ANCHOR"
+        fi
+        route_state="$([[ "$SECURITY_PREPARED_ROUTE_OWNED" == "1" ]] && printf notEnforced || printf unknown)"
         route_reason="PREMOUNT_CLEANUP_PENDING"
         route_owned="$SECURITY_PREPARED_ROUTE_OWNED"
-        pf_state="$SECURITY_PREPARED_PF_STATE"
+        pf_state="$([[ -n "$SECURITY_PREPARED_PF_TOKEN" ]] && printf notEnforced || printf unknown)"
         pf_reason="PREMOUNT_CLEANUP_PENDING"
         token="$SECURITY_PREPARED_PF_TOKEN"
       fi
@@ -637,7 +753,33 @@ security_apply_for_mount() {
     fi
   fi
 
+  # Any rejection or unmeasured branch (wrong .local device, shared status path,
+  # non-soft mount, missing bridge) MUST explicitly release any pre-acquired PF
+  # token / VPN bypass route, or persist full retryable ownership if release fails.
+  if [[ "$SECURITY_PREPARED_ACTIVE" == "1" && "$prepared_handled" == "0" ]]; then
+    prepared_handled="1"
+    if ! security_abort_prepared_mount "$SECURITY_PREPARED_SESSION" >/dev/null; then
+      prepared_cleanup_failed="1"
+      if [[ "$SECURITY_PREPARED_SESSION" == "$session" ]]; then
+        endpoint="$SECURITY_PREPARED_ENDPOINT"
+        subnet="$SECURITY_PREPARED_SUBNET"
+        interface="$SECURITY_PREPARED_INTERFACE"
+        anchor="$SECURITY_PREPARED_ANCHOR"
+        route_state="$([[ "$SECURITY_PREPARED_ROUTE_OWNED" == "1" ]] && printf notEnforced || printf unknown)"
+        route_reason="PREMOUNT_CLEANUP_PENDING"
+        route_owned="$SECURITY_PREPARED_ROUTE_OWNED"
+        pf_state="$([[ -n "$SECURITY_PREPARED_PF_TOKEN" ]] && printf notEnforced || printf unknown)"
+        pf_reason="PREMOUNT_CLEANUP_PENDING"
+        token="$SECURITY_PREPARED_PF_TOKEN"
+      fi
+    fi
+  fi
+
   read -r overall overall_reason <<< "$(security_overall_for "$private_state" "$pf_state" "$route_state")"
+  if [[ "$prepared_cleanup_failed" == "1" && "$SECURITY_PREPARED_SESSION" == "$session" ]]; then
+    overall="notEnforced"
+    overall_reason="PREMOUNT_CLEANUP_PENDING"
+  fi
 
   security_write_state "$session" "$endpoint" "$subnet" "$interface" "$anchor" "$token" \
     "$route_owned" "$private_state" "$private_reason" "$route_state" "$route_reason" \
@@ -713,10 +855,26 @@ security_reconcile() {
     printf 'security_reconcile=notRequired reason=NO_SESSION_STATE\n'
     return 0
   fi
-  status_output="$(security_status_output)" || {
+  local status_rc=0
+  status_output="$(security_status_output)" || status_rc=$?
+  if [[ "$status_rc" -eq 2 ]]; then
+    printf 'security_reconcile=unknown reason=STATUS_INVALID\n'
+    return 0
+  elif [[ "$status_rc" -ne 0 ]]; then
     printf 'security_reconcile=unknown reason=STATUS_UNAVAILABLE\n'
     return 0
-  }
+  fi
+  if ! security_status_validate_bijection "$status_output"; then
+    printf 'security_reconcile=unknown reason=STATUS_INVALID\n'
+    return 0
+  fi
+  local -a active_sessions=()
+  local line active active_id
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    security_parse_mount_status "$line" || continue
+    active_sessions+=("$SECURITY_STATUS_SESSION")
+  done <<< "$status_output"
   for state_file in "$SECURITY_STATE_DIR"/*.state; do
     [[ -e "$state_file" || -L "$state_file" ]] || continue
     if [[ -L "$state_file" || ! -f "$state_file" ]]; then
@@ -728,7 +886,16 @@ security_reconcile() {
       failed="1"
       continue
     fi
-    if ! grep -F "/dev/$session on " <<< "$status_output" >/dev/null 2>&1; then
+    active="0"
+    if [[ ${#active_sessions[@]} -gt 0 ]]; then
+      for active_id in "${active_sessions[@]}"; do
+        if [[ "$active_id" == "$session" ]]; then
+          active="1"
+          break
+        fi
+      done
+    fi
+    if [[ "$active" == "0" ]]; then
       security_teardown_session "$session" >/dev/null || failed="1"
     fi
   done
@@ -794,7 +961,7 @@ security_status_pair() {
 # exactly this endpoint.
 security_status_mount_observed() {
   local endpoint="$1" line source host resolved
-  while IFS= read -r line; do
+  while IFS= read -r line || [[ -n "$line" ]]; do
     source="${line%% on *}"
     [[ -n "$line" && "$source" != "$line" ]] || continue
     host="${source%%:*}"
@@ -809,6 +976,7 @@ security_status_mount_observed() {
 security_status_session() {
   local session="$1" state_file anchor endpoint interface route_owned live_iface pf_info rules
   local private private_reason route route_reason pf pf_reason overall overall_reason
+  local persisted_overall_reason=""
   security_valid_session "$session" || return 1
   if [[ -L "$SECURITY_STATE_DIR" ]]; then
     echo "security-status: state directory is a symlink; refusing" >&2
@@ -829,8 +997,9 @@ security_status_session() {
   endpoint="$(security_state_value "$state_file" endpoint 2>/dev/null || true)"
   interface="$(security_state_value "$state_file" interface 2>/dev/null || true)"
   route_owned="$(security_state_value "$state_file" route_owned 2>/dev/null || true)"
+  persisted_overall_reason="$(security_state_value "$state_file" overall_reason 2>/dev/null || true)"
 
-  if [[ "$pf" == "enforced" ]]; then
+  if [[ "$pf" == "enforced" && "$pf_reason" != "PREMOUNT_CLEANUP_PENDING" ]]; then
     if [[ "$anchor" != "$SECURITY_ANCHOR_PREFIX$session" ]]; then
       pf="unknown"; pf_reason="STATE_INVALID"
     elif ! pf_info="$("$SECURITY_PFCTL_BIN" -s info 2>/dev/null)"; then
@@ -843,7 +1012,8 @@ security_status_session() {
     fi
   fi
 
-  if [[ "$route" == "enforced" || "$route" == "notRequired" ]]; then
+  if [[ ( "$route" == "enforced" || "$route" == "notRequired" ) \
+    && "$route_reason" != "PREMOUNT_CLEANUP_PENDING" ]]; then
     if ! route_guard_valid_endpoint "$endpoint" || [[ ! "$interface" =~ ^bridge[0-9]+$ ]] \
       || [[ "$route" == "enforced" && "$route_owned" != "1" ]]; then
       route="unknown"; route_reason="STATE_INVALID"
@@ -869,6 +1039,12 @@ security_status_session() {
   fi
 
   read -r overall overall_reason <<< "$(security_overall_for "$private" "$pf" "$route")"
+  if [[ "$pf_reason" == "PREMOUNT_CLEANUP_PENDING" \
+    || "$route_reason" == "PREMOUNT_CLEANUP_PENDING" \
+    || "$persisted_overall_reason" == "PREMOUNT_CLEANUP_PENDING" ]]; then
+    overall="notEnforced"
+    overall_reason="PREMOUNT_CLEANUP_PENDING"
+  fi
   security_print_state "$private" "$private_reason" "$route" "$route_reason" \
     "$pf" "$pf_reason" "$overall" "$overall_reason"
 }

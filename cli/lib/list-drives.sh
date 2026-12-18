@@ -27,6 +27,8 @@ NTFSMAC_ALLOWED_FS_TYPES=(ntfs BitLocker ext ext2 ext3 ext4)
 LIST_DRIVES_LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 # shellcheck source=run-with-progress.sh
 source "$LIST_DRIVES_LIB_DIR/run-with-progress.sh"
+# shellcheck source=mount-table.sh
+source "$LIST_DRIVES_LIB_DIR/mount-table.sh"
 # shellcheck source=resolve-vendor-bin.sh
 source "$LIST_DRIVES_LIB_DIR/resolve-vendor-bin.sh"
 
@@ -219,7 +221,8 @@ fs_type_for_device() {
 # list_active_nfs_mounts — prints one tab-separated "mount_point<TAB>server_export" line per
 # currently mounted ntfsmac NFS export, parsed from the host's own mount table (the same
 # check docs/dev/TESTING.md itself uses: `mount | grep nfs`) rather than anylinuxfs's own text output,
-# since this needs to work from unmount.sh with no other context.
+# since this needs to work from unmount.sh with no other context. Its --with-raw
+# mode adds the original path as a third field for disambiguation before selection.
 #
 # Also bounded (NTFSMAC_MOUNT_LIST_TIMEOUT, default 15s): plain `mount` is normally instant,
 # but macOS's `mount` is documented to block while stat'ing a wedged/unresponsive NFS server —
@@ -227,7 +230,6 @@ fs_type_for_device() {
 # theoretical, hang point too.
 list_active_nfs_mounts() {
   local line tmp
-  local mount_re='^([^[:space:]]+)[[:space:]]+on[[:space:]]+(/Volumes/[^[:space:](]+)[[:space:]]+\(nfs'
 
   tmp="$(mktemp)" || return 1
   trap 'rm -f -- "$tmp"; trap - INT; kill -INT $$' INT
@@ -238,9 +240,13 @@ list_active_nfs_mounts() {
     return 1
   fi
 
-  while IFS= read -r line; do
-    if [[ "$line" =~ $mount_re ]]; then
-      printf '%s\t%s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if ntfsmac_parse_nfs_mount "$line" && [[ "$NTFSMAC_NFS_POINT" == /Volumes/?* ]]; then
+      if [[ "${1:-}" == --with-raw ]]; then
+        printf '%s\t%s\t%s\n' "$NTFSMAC_NFS_POINT" "$NTFSMAC_NFS_SOURCE" "$NTFSMAC_NFS_RAW_POINT"
+      else
+        printf '%s\t%s\n' "$NTFSMAC_NFS_POINT" "$NTFSMAC_NFS_SOURCE"
+      fi
     fi
   done < "$tmp"
   rm -f "$tmp"

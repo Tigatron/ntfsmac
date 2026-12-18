@@ -114,3 +114,14 @@ STUB
   [[ "$output" == *"-n get 172.27.1.2"* ]] || false
   [[ "$output" != *"delete -host"* ]]
 }
+
+@test "rejects leading-zero and out-of-range IPv4 octets identically to mount-table validation" {
+  local bad_ip
+  for bad_ip in "172.27.01.2" "172.27.1.02" "0172.27.1.2" "172.27.300.1" "172.15.1.2" "172.32.1.2"; do
+    run route_guard_valid_endpoint "$bad_ip"
+    [ "$status" -ne 0 ]
+    run "$REPO_ROOT/cli/lib/route-guard.sh" "$bad_ip" "bridge100"
+    [ "$status" -ne 0 ]
+  done
+  [ ! -f "$ROUTE_LOG" ]
+}

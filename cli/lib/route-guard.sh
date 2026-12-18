@@ -17,10 +17,18 @@ ROUTE_GUARD_ROUTE_BIN="${NTFSMAC_ROUTE_BIN:-/sbin/route}"
 
 route_guard_valid_endpoint() {
   local endpoint="${1:-}" a b c d
-  [[ "$endpoint" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || return 1
-  IFS=. read -r a b c d <<< "$endpoint"
-  a=$((10#$a)); b=$((10#$b)); c=$((10#$c)); d=$((10#$d))
-  [[ "$a" -eq 172 && "$b" -ge 16 && "$b" -le 31 && "$c" -le 255 && "$d" -le 255 ]]
+  local ipv4_re='^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$'
+  local b_re='^(1[6-9]|2[0-9]|3[0-1])$'
+  local octet_re='^(0|[1-9][0-9]{0,2})$'
+  [[ "$endpoint" =~ $ipv4_re ]] || return 1
+  a="${BASH_REMATCH[1]}"
+  b="${BASH_REMATCH[2]}"
+  c="${BASH_REMATCH[3]}"
+  d="${BASH_REMATCH[4]}"
+  [[ "$a" == "172" ]] || return 1
+  [[ "$b" =~ $b_re ]] || return 1
+  [[ "$c" =~ $octet_re && "$c" -le 255 ]] || return 1
+  [[ "$d" =~ $octet_re && "$d" -le 255 ]] || return 1
 }
 
 route_guard_interface_for() {
