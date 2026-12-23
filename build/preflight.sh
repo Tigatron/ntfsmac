@@ -29,7 +29,7 @@ check_tool() {
   printf '%-20s %-10s %s\n' "$name" "OK" "$version_output"
 }
 
-echo "=== ntfsmac build preflight ==="
+echo "=== ntfsgo build preflight ==="
 check_arch
 check_tool "git" git
 check_tool "cargo" cargo

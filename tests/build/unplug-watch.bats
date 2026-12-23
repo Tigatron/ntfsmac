@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # The anylinuxfs build copy watches the source partition while a mount is up: when DiskArbitration
 # reports it gone (surprise unplug), the stale NFS share is force-unmounted and the VM is told to
-# quit, instead of the mount lingering with I/O errors until someone runs `ntfsmac unmount`.
+# quit, instead of the mount lingering with I/O errors until someone runs `ntfsgo unmount`.
 # Host-side only (cmd_mount.rs + diskutil/darwin.rs), so it is not a guest-profile input.
 
 bats_require_minimum_version 1.5.0

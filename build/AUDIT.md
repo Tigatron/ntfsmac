@@ -10,20 +10,20 @@ detection} per PLAN.md §6 `v-audit`.
 
 Found on the T16 drive gate, not assumed: after a surprise unplug the guest VM keeps running and
 its nfsd answers with I/O errors, so the `soft` NFS mount never times out and stays listed until
-`ntfsmac unmount` (the GUI's `DiskEventMonitor` cleans up; the CLI had nothing). Upstream's
+`ntfsgo unmount` (the GUI's `DiskEventMonitor` cleans up; the CLI had nothing). Upstream's
 post-mount wait (`EventSession::wait_for_unmount`, DiskArbitration "disappeared" for the NFS
 volume) is extended in the CACHE_DIR copy to also stop when the source partition or its whole
 disk disappears (`DAMediaBSDName`); `cmd_mount.rs` then runs `/usr/sbin/diskutil unmount force
 <mount point>` and the existing path sends the VM its quit command. Only plain `/dev/diskN[sM]`
 sources are watched (LVM/RAID keep upstream behaviour). NFS options are unchanged (still `soft`),
 and the guest is untouched, so the file is not a guest-profile input. Leftover pf/route state is
-reconciled by the next `ntfsmac mount`, the same as after a Finder eject. Marker drift is a
+reconciled by the next `ntfsgo mount`, the same as after a Finder eject. Marker drift is a
 HARD-STOP; `tests/build/unplug-watch.bats` covers the patch and the matcher's Rust unit tests.
 
 ## Per-session live security transaction (2026-08-11)
 
-- Replaced the unevaluated shared `ntfsmac` anchor model with one child below the macOS default
-  evaluated path: direct child `com.apple/ntfsmac-<validated-device>`. The transaction checks the
+- Replaced the unevaluated shared `ntfsgo` anchor model with one child below the macOS default
+  evaluated path: direct child `com.apple/ntfsgo-<validated-device>`. The transaction checks the
   live root ruleset for `anchor "com.apple/*"`, enables PF with a reference token, loads the child,
   and reads it back before reporting `enforced`.
 - PF rules are scoped to the measured `bridgeN` plus exact vmnet `/30`; only client-initiated
@@ -68,7 +68,7 @@ The repeatable workflow is documented in
 `docs/dev/ANYLINUXFS_UPDATE_POLICY.md` and enforced by
 `build/audit-anylinuxfs-update.sh`. The preflight is deliberately read-only: it requires a clean
 submodule at `ANYLINUXFS_COMMIT`, accepts only an explicitly fetched descendant from the exact
-`nohajc/anylinuxfs` remote, reports the commit/file delta, and tests ntfsmac's source
+`nohajc/anylinuxfs` remote, reports the commit/file delta, and tests ntfsgo's source
 transformations against a disposable archive. A pass leaves the decision pending; it cannot
 change the submodule or `sources.lock`.
 
@@ -77,7 +77,7 @@ Dry-run evidence for upstream `v0.19.0`:
 - Candidate `28d308bb9ed15611118fa51d998b988b3ee62459` is four commits after the current
   `8aa9ccd6504e64ca26ce769c1623ed1741c6b7d3` pin. The current pin itself is already 26
   commits after upstream `v0.18.0`, so the v0.19.0 release notes describe more behavior than the
-  actual ntfsmac pin-to-candidate delta.
+  actual ntfsgo pin-to-candidate delta.
 - The official `anylinuxfs-0.19.0` release was published 2026-07-20. The remaining four commits
   bump package versions to `0.19.0`, update `serde_with`, update Go `x/crypto` and its related
   `x/*` modules, and refresh twelve Cargo/Go manifest or lock files.
@@ -140,17 +140,17 @@ decision, not because it changed the package list — it didn't.
 |---|---|---|
 | `bash` | **KEEP** | `anylinuxfs/src/vm_image.rs:34` — `root_path.join("bin/bash")` is one of the files checked for rootfs validity (`required_files_exist`). Guest commands are run via `/bin/bash -c <cmd>` (`anylinuxfs/src/main.rs:731`). Hard requirement, not optional. |
 | `blkid` | **KEEP** (settled, L-rule) | Disk identification — required by PLAN.md itself ("blkid-based device detection"). Also a shared-lib dependency (`libblkid.so.1`) of `lsblk`, `mount`, `nfs-utils`, `ntfs-3g-progs` per the real Alpine v3.23 aarch64 APKINDEX. |
-| `btrfs-progs` | **CUT** | No source reference anywhere in `anylinuxfs`/`vmproxy`/`init-rootfs` beyond its own package-list entry. Not a transitive dependency of any kept package (APKINDEX: depends only on shared libs, all already satisfied elsewhere or unused once cut). BTRFS is a filesystem type ntfsmac doesn't support. |
+| `btrfs-progs` | **CUT** | No source reference anywhere in `anylinuxfs`/`vmproxy`/`init-rootfs` beyond its own package-list entry. Not a transitive dependency of any kept package (APKINDEX: depends only on shared libs, all already satisfied elsewhere or unused once cut). BTRFS is a filesystem type ntfsgo doesn't support. |
 | `cryptsetup` | **KEEP — reversed 2026-07-10** | Used for LUKS/BitLocker volume decryption: `vmproxy/src/main.rs:714` ("Decrypt LUKS/BitLocker volumes using cryptsetup"), `:752` (`Command::new("/sbin/cryptsetup")`). Originally cut (PLAN.md's XPC surface doesn't yet expose a passphrase param), but the maintainer wants encrypted-NTFS/BitLocker mount support preserved rather than silently dropped — feature cuts should not trade away user-facing capability. Kept in the trimmed list; wiring the passphrase param through the XPC surface is a Phase 2/3 task, not this audit's. |
 | `lsblk` | **KEEP** | `anylinuxfs/src/diskutil/mod.rs:1146` runs `/bin/lsblk -O --json` inside the guest as the core of `get_lsblk_info`, used by both disk listing and mount device resolution. Confirmed hard dependency, not guessable from the package name alone. |
 | `lvm2` | **KEEP** — corrected 2026-07-12, see below | Originally cut on the strength of one call site (`vgchange -ay`, confirmed harmless). Missed a second: `vmproxy/src/main.rs:1106-1120` — guest-side `vmproxy`'s own boot sequence unconditionally runs `mount_tmpfs()` over a fixed dir list including `/etc/lvm/archive` and `/etc/lvm/backup`, and `mount_tmpfs()` (`main.rs:633-640`) hard-`bail!`s on the first dir that doesn't exist. Those two dirs only exist because lvm2's Alpine postinstall script creates them — cutting the package removed the dirs, which crashed `vmproxy` on **every** VM boot (`Failed to mount tmpfs on /etc/lvm/archive` → guest exits 1 → host sees "libkrun VM exited with status: 1" → NFS server never comes up → mount fails). Confirmed against a real failing mount log, not assumed. Restored to keep the guest's fixed init-mount list intact; this is the sanctioned patch channel (swap the package list, never hand-edit the vendored submodule) already used for every other trim in this table. |
-| `mdadm` | **CUT** | `anylinuxfs/src/diskutil/mod.rs:1150-1153` — `/sbin/mdadm --assemble --scan` only runs `if assemble_raid` (an explicit opt-in CLI flag for RAID arrays). ntfsmac's scope never sets this flag (no RAID support planned). Safe cut — the code path is never reached. |
+| `mdadm` | **CUT** | `anylinuxfs/src/diskutil/mod.rs:1150-1153` — `/sbin/mdadm --assemble --scan` only runs `if assemble_raid` (an explicit opt-in CLI flag for RAID arrays). ntfsgo's scope never sets this flag (no RAID support planned). Safe cut — the code path is never reached. |
 | `mount` | **KEEP** | Used extensively and unconditionally: `/bin/mount` direct invocation (`vmproxy/src/main.rs:974`), `mount -t nfs -o ...` (`anylinuxfs/src/cmd_mount.rs:1056`, `anylinuxfs/src/fsutil.rs:322`), `mount -t tmpfs` for `/tmp`/`/run` setup in every guest script (`diskutil/mod.rs:1143-1144`, `main.rs:680`). Core requirement. |
 | `nfs-utils` | **KEEP** (settled, L-rule) | Provides `rpc.nfsd`, explicitly required for the NFS export step of the mount flow (PLAN.md §2.2 step 5). Real APKINDEX shows it transitively pulls `rpcbind` and `python3` — both resolved automatically by `apk add nfs-utils`, no manual addition needed to the trimmed list. |
 | `ntfs-3g` | **KEEP** (settled, L-rule) | Default driver (L1). Provides `mount.ntfs-3g`, `mount.ntfs`, `lowntfs-3g` — the actual FUSE mount binaries invoked for the default driver path. |
 | `ntfs-3g-progs` | **CUT** | Provides `ntfsfix`, `ntfsresize`, `mkntfs`, `ntfslabel`, etc. Grepped the entire Rust source tree (`anylinuxfs/src`, `vmproxy/src`, `common-utils/src`) for every one of these tool names — **zero references**. Not invoked anywhere in the mount/unmount/diagnose flow. Dirty-volume detection (Phase 3 `3-dirty-ro-warning`) is handled by the FUSE driver itself at mount time (ntfs-3g's own dirty-bit check → automatic RO fallback), not by shelling out to `ntfsfix`. Can be re-added later if a repair feature is ever built — nothing in current PLAN.md scope calls for it. |
 | `squashfs-tools` | **KEEP** — caught by audit, not assumption | Initially looked like a cut candidate (squashfs mounting is a kernel driver capability, not a userspace-tool need). Real evidence overturned that: `init-rootfs/main.go:345` embeds `unsquashfs -mem 32M -d $MOD_PATH modules.squashfs` into the **guest's own first-boot `vm-setup.sh`** (written via `writeSetupScript`, `main.go:325-350`), which unpacks the kernel-modules squashfs archive into `/lib/modules/$(uname -r)` at guest first boot. `unsquashfs` (from `squashfs-tools`) must be present in the guest image for this step to succeed. This is exactly the kind of transitive requirement PLAN.md warns not to cut on name alone. |
-| `zfs` | **CUT** | No source reference beyond its own package-list line. ZFS is a filesystem type ntfsmac doesn't support. Its Alpine package deps (`libzfs`, `libnvpair`, etc.) are exclusive to it — nothing else in the trimmed set needs them. |
+| `zfs` | **CUT** | No source reference beyond its own package-list line. ZFS is a filesystem type ntfsgo doesn't support. Its Alpine package deps (`libzfs`, `libnvpair`, etc.) are exclusive to it — nothing else in the trimmed set needs them. |
 
 **Net result: 13 → 9 packages.** `bash blkid cryptsetup lsblk lvm2 mount nfs-utils ntfs-3g squashfs-tools`
 written to `build/alpine-packages.trimmed.txt`.
@@ -198,16 +198,16 @@ fact — flagged here for awareness, not blocking.
 `vendor/src/anylinuxfs/download-dependencies.sh` (upstream's own fetch script) does fetch
 `init-freebsd` from `nohajc/libkrun` releases and a prebuilt `gvproxy-darwin` binary on macOS
 hosts. This confirms the settled PLAN.md cuts are meaningful (upstream's default build includes
-both) — ntfsmac's `v-fetch-prebuilt` must **not** replicate the `init-freebsd` fetch, and
+both) — ntfsgo's `v-fetch-prebuilt` must **not** replicate the `init-freebsd` fetch, and
 `v-gvproxy` deliberately builds from source instead of using the prebuilt `gvproxy-darwin`
 binary. Neither is a deviation from PLAN.md; both are the plan working as intended.
 
 **Update 2026-12-07 — gvproxy dropped entirely (maintainer decision).** Traced in the pinned
-source: every ntfsmac mount passes `--net-helper vmnet` (an explicit choice beats any config
+source: every ntfsgo mount passes `--net-helper vmnet` (an explicit choice beats any config
 preference and the shared-volume override in `NetHelper::bind_addr_override`), and first-boot
 guest setup runs `init-rootfs -n <dns>` over libkrun TSI. anylinuxfs only spawns gvproxy for
 `NetHelper::GvProxy` (`cmd_mount.rs` start_gvproxy, `main.rs` shell `--no-tsi`) and the cut
-FreeBSD bootstrap, so gvproxy is on no ntfsmac transfer path and dropping it cannot change
+FreeBSD bootstrap, so gvproxy is on no ntfsgo transfer path and dropping it cannot change
 transfer speed. Removed: `build/build-gvproxy.sh`, its `sources.lock` pin, signing, vendor
 checks, install/DMG/formula copies (stale copies are deleted), and diagnose's version check
 (schema 7). Diagnose still flags a running gvproxy as a loopback transport. 12.7 MB less shipped.
@@ -230,7 +230,7 @@ which also depends on `libkrun` directly):
    space). Confirmed by building the identical vendored sources from a space-free
    path, which compiles clean.
    **Fix applied:** `build/init-rootfs.sh` builds the patched `vmrunner-sys`/`init-rootfs`
-   copy from a space-free cache dir outside the repo (`$TMPDIR/ntfsmac-build/...`), not
+   copy from a space-free cache dir outside the repo (`$TMPDIR/ntfsgo-build/...`), not
    under `$REPO_ROOT/build/.cache/`. **Recommend `v-anylinuxfs-build` do the same** for
    building the `anylinuxfs` crate itself, to avoid re-discovering this.
 2. **This repo's volume doesn't support the fsync/ioctl calls `go.podman.io/image`'s
@@ -293,7 +293,7 @@ at `anylinuxfs/Cargo.toml:12`) resolves libblkid via pkg-config, and the submodu
 `PKG_CONFIG_PATH=/opt/homebrew/opt/util-linux/lib/pkgconfig`. On any machine without
 `brew install util-linux`, the binary aborted at launch (`Library not loaded: libblkid.1.dylib`,
 DYLD Namespace code 1) — broke both the CLI and the GUI (the GUI shells out to the same
-`/usr/local/ntfsmac/bin/anylinuxfs`).
+`/usr/local/ntfsgo/bin/anylinuxfs`).
 
 **Decision (maintainer):** static-link `libblkid` into `anylinuxfs` so the shipped binary has no
 libblkid dylib in its `otool -L` output. **Use Homebrew's already-built static archives —

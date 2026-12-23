@@ -22,8 +22,8 @@ public enum HelperUninstallState: Equatable, Sendable {
     case failed(String)
 }
 
-/// Drives the "Uninstall ntfsmac" flow from Preferences: removes `$installPrefix` + the real
-/// user's `ntfsmac-app` guest/settings and logs (`HelperService.removeDependencies`), then un-blesses the
+/// Drives the "Uninstall NTFSGo" flow from Preferences: removes `$installPrefix` + the real
+/// user's `ntfsgo` guest/settings and logs (`HelperService.removeDependencies`), then un-blesses the
 /// privileged helper itself (`HelperService.uninstallHelper`) — always in that order, since
 /// `uninstallHelper` makes the mach service disappear and nothing can be requested through it
 /// afterward. Once both steps succeed, dragging the .app to Trash leaves no leftovers.
@@ -77,8 +77,8 @@ public final class HelperUninstaller: ObservableObject {
             try? tccProcess.run()
             tccProcess.waitUntilExit()
 
-            UserDefaults.standard.removeObject(forKey: "com.khr898.ntfsmac.hasShownInitialFDAPrompt")
-            UserDefaults.standard.removeObject(forKey: "com.khr898.ntfsmac.settings.preservePrivateRelay")
+            UserDefaults.standard.removeObject(forKey: "io.github.tigatron.ntfsgo.hasShownInitialFDAPrompt")
+            UserDefaults.standard.removeObject(forKey: "io.github.tigatron.ntfsgo.settings.preservePrivateRelay")
             onUninstallComplete?()
         } catch {
             state = .failed(MountController.describe(error))

@@ -13,7 +13,7 @@ setup() {
   runtime_alpine_load
   unset NTFSMAC_PRODUCT NTFSMAC_PROFILE_DIR NTFSMAC_LOG_DIR
   export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$TEST_HOME/no-such-cellar"
-  PROFILE="$TEST_HOME/Library/Application Support/ntfsmac-cli"
+  PROFILE="$TEST_HOME/Library/Application Support/ntfsgo"
   LEGACY="$TEST_HOME/.anylinuxfs"
   # Unless a test ships a guest (make_guest_archive), run as a developer install with no built
   # guest, the only kind allowed anylinuxfs's online first boot.
@@ -42,6 +42,7 @@ make_initialized_cache() {
 @test "derives one digest-only pull reference plus tag-aware cache and marker from sources.lock" {
   [[ "$ALPINE_RUNTIME_REF" == "docker.io/library/alpine@sha256:"* ]] || false
   [[ "$ALPINE_RUNTIME_BASE_DIR" == "alpine-${ALPINE_RUNTIME_TAG}-"* ]] || false
+  [[ "$ALPINE_RUNTIME_VERSION" == "ntfsgo-alpine-v2|tag=${ALPINE_RUNTIME_TAG}|"* ]] || false
   [[ "$ALPINE_RUNTIME_VERSION" == *"digest=${ALPINE_RUNTIME_DIGEST}"* ]] || false
   [[ "$ALPINE_RUNTIME_VERSION" == *"anylinuxfs="* ]] || false
   [[ "$ALPINE_RUNTIME_REF" != *"latest"* ]] || false
@@ -51,7 +52,7 @@ make_initialized_cache() {
 @test "cache directory and marker carry the guest setup profile" {
   [[ "$NTFSMAC_GUEST_PROFILE" =~ ^[0-9a-f]{12}$ ]] || false
   [[ "$ALPINE_RUNTIME_BASE_DIR" == *"-g${NTFSMAC_GUEST_PROFILE:0:8}" ]] || false
-  [[ "$ALPINE_RUNTIME_VERSION" == "ntfsmac-alpine-v2|"*"|guest=${NTFSMAC_GUEST_PROFILE}" ]] || false
+  [[ "$ALPINE_RUNTIME_VERSION" == "ntfsgo-alpine-v2|"*"|guest=${NTFSMAC_GUEST_PROFILE}" ]] || false
 }
 
 @test "a cache built by an older guest setup is left untouched and a fresh one is initialized" {
@@ -59,7 +60,7 @@ make_initialized_cache() {
   digest_hex="${ALPINE_RUNTIME_DIGEST#sha256:}"
   old_base="$PROFILE/alpine-${ALPINE_RUNTIME_TAG}-${digest_hex:0:12}-$(lock_get ANYLINUXFS_COMMIT | cut -c1-12)"
   mkdir -p "$old_base/rootfs"
-  printf 'ntfsmac-alpine-v1|tag=%s|digest=%s' "$ALPINE_RUNTIME_TAG" "$ALPINE_RUNTIME_DIGEST" > "$old_base/rootfs.ver"
+  printf 'ntfsgo-alpine-v1|tag=%s|digest=%s' "$ALPINE_RUNTIME_TAG" "$ALPINE_RUNTIME_DIGEST" > "$old_base/rootfs.ver"
   [ "$old_base" != "$(runtime_alpine_cache_path "$TEST_HOME")" ]
   run runtime_alpine_cache_state "$TEST_HOME"
   [ "$output" = "not_initialized" ]
@@ -90,13 +91,13 @@ make_initialized_cache() {
   [ "$(runtime_alpine_cache_state "$TEST_HOME")" = "initialized" ]
 }
 
-@test "legacy cache is kept until the new guest works" {
+@test "a separate cache leaves ntfsgo on its own first-run path" {
   mkdir -p "$TEST_HOME/.anylinuxfs/alpine/rootfs"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"guest runtime is missing"* ]] || false
+  [[ "$output" == *"first run"* ]] || false
   [[ "$output" == *"one-time, ~1-2 min"* ]] || false
-  [[ "$output" == *"removed once it works"* ]] || false
+  [[ "$output" != *".anylinuxfs"* ]] || false
   [ -d "$TEST_HOME/.anylinuxfs/alpine/rootfs" ]
   [ ! -e "$(runtime_alpine_cache_path "$TEST_HOME")" ]
 }
@@ -206,7 +207,7 @@ make_superseded_caches() {
   ln -s "$TEST_HOME/elsewhere" "$parent/alpine-3.23.3-aaaaaaaaaaaa-bbbbbbbbbbbb"
 }
 
-@test "a verified cache removes only superseded ntfsmac caches, never upstream's or a symlink" {
+@test "a verified cache removes only superseded ntfsgo caches, never upstream's or a symlink" {
   make_initialized_cache
   make_superseded_caches
   runtime_alpine_vm_running() { return 1; }
@@ -242,32 +243,32 @@ make_superseded_caches() {
   [ -d "$PROFILE/alpine-3.23.5-aaaaaaaaaaaa-bbbbbbbbbbbb-gcccccccc" ]
 }
 
-@test "state lives in a per-product folder: CLI by default, app when the install tree says so" {
-  [ "$(runtime_alpine_product)" = "ntfsmac-cli" ]
+@test "CLI and app share one fixed profile regardless of NTFSMAC_PRODUCT" {
+  [ "$(runtime_alpine_product)" = "ntfsgo" ]
   [ "$(runtime_alpine_profile_dir "$TEST_HOME")" = "$PROFILE" ]
-  [ "$(runtime_alpine_log_dir "$TEST_HOME")" = "$TEST_HOME/Library/Logs/ntfsmac-cli" ]
+  [ "$(runtime_alpine_log_dir "$TEST_HOME")" = "$TEST_HOME/Library/Logs/ntfsgo" ]
   [[ "$(runtime_alpine_cache_path "$TEST_HOME")" == "$PROFILE/alpine-"* ]] || false
   NTFSMAC_PRODUCT=app run runtime_alpine_profile_dir "$TEST_HOME"
-  [ "$output" = "$TEST_HOME/Library/Application Support/ntfsmac-app" ]
+  [ "$output" = "$TEST_HOME/Library/Application Support/ntfsgo" ]
   NTFSMAC_PRODUCT=../../etc run runtime_alpine_product
-  [ "$output" = "ntfsmac-cli" ]
+  [ "$output" = "ntfsgo" ]
 }
 
-@test "the install tree's product file selects the GUI's folders" {
+@test "the app product file leaves the shared profile unchanged" {
   local tree="$TEST_HOME/tree"
   mkdir -p "$tree/lib"
   cp "$REPO_ROOT/cli/lib/runtime-alpine.sh" "$tree/lib/"
   printf 'app\n' > "$tree/product"
   run bash -c 'source "$1/lib/runtime-alpine.sh"; runtime_alpine_product' _ "$tree"
-  [ "$output" = "ntfsmac-app" ]
+  [ "$output" = "ntfsgo" ]
 }
 
 @test "use_dirs creates private profile and log folders and exports them for anylinuxfs" {
   runtime_alpine_use_dirs "$TEST_HOME"
-  [ -d "$PROFILE" ] && [ -d "$TEST_HOME/Library/Logs/ntfsmac-cli" ]
+  [ -d "$PROFILE" ] && [ -d "$TEST_HOME/Library/Logs/ntfsgo" ]
   [ "$(stat -f %Lp "$PROFILE")" = "700" ]
   [ "$NTFSMAC_PROFILE_DIR" = "$PROFILE" ]
-  [ "$NTFSMAC_LOG_DIR" = "$TEST_HOME/Library/Logs/ntfsmac-cli" ]
+  [ "$NTFSMAC_LOG_DIR" = "$TEST_HOME/Library/Logs/ntfsgo" ]
 }
 
 @test "use_dirs refuses a symlinked profile folder" {
@@ -278,30 +279,33 @@ make_superseded_caches() {
   [[ "$output" == *"symlink"* ]] || false
 }
 
-@test "settings move over from ~/.anylinuxfs once, never over the new folder's own" {
+@test "standalone settings are never imported into the shared profile" {
   mkdir -p "$LEGACY"
   printf '[network]\nproxy = "http://p:1"\n' > "$LEGACY/config.toml"
-  printf 'num_vcpus=2\n' > "$LEGACY/ntfsmac-vm-sizing"
+  printf 'num_vcpus=2\n' > "$LEGACY/ntfsgo-vm-sizing"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  cmp -s "$LEGACY/config.toml" "$PROFILE/config.toml"
-  cmp -s "$LEGACY/ntfsmac-vm-sizing" "$PROFILE/ntfsmac-vm-sizing"
+  [ ! -e "$PROFILE/config.toml" ]
+  [ ! -e "$PROFILE/ntfsgo-vm-sizing" ]
+  printf 'local\n' > "$PROFILE/config.toml"
   printf 'changed\n' > "$LEGACY/config.toml"
   run runtime_alpine_prepare_cache "$TEST_HOME"
-  [ "$(cat "$PROFILE/config.toml")" != "changed" ]
+  [ "$(cat "$PROFILE/config.toml")" = "local" ]
 }
 
-@test "a verified guest removes ~/.anylinuxfs when it only holds ntfsmac's files" {
+@test "a verified guest leaves standalone guest caches and logs alone" {
   make_initialized_cache
   mkdir -p "$LEGACY/alpine/rootfs" "$LEGACY/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb/rootfs" "$TEST_HOME/Library/Logs"
   touch "$LEGACY/config.toml" "$TEST_HOME/Library/Logs/anylinuxfs-x.log" "$TEST_HOME/Library/Logs/other.log"
   runtime_alpine_vm_running() { return 1; }
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [ ! -e "$LEGACY" ]
-  [ ! -e "$TEST_HOME/Library/Logs/anylinuxfs-x.log" ]
+  [ -d "$LEGACY/alpine/rootfs" ]
+  [ -d "$LEGACY/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb/rootfs" ]
+  [ -f "$TEST_HOME/Library/Logs/anylinuxfs-x.log" ]
   [ -f "$TEST_HOME/Library/Logs/other.log" ]
-  [ -f "$PROFILE/config.toml" ]
+  [ -f "$LEGACY/config.toml" ]
+  [ ! -e "$PROFILE/config.toml" ]
 }
 
 @test "unknown files in ~/.anylinuxfs and symlinks there are left alone" {
@@ -312,9 +316,9 @@ make_superseded_caches() {
   runtime_alpine_vm_running() { return 1; }
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"other files there were left alone"* ]] || false
+  [[ "$output" != *".anylinuxfs"* ]] || false
   [ -f "$LEGACY/mine.txt" ] && [ -L "$LEGACY/alpine-3.23.3-aaaaaaaaaaaa-bbbbbbbbbbbb" ] && [ -d "$TEST_HOME/outside" ]
-  [ ! -e "$LEGACY/alpine" ]
+  [ -d "$LEGACY/alpine" ]
 }
 
 @test "the standalone anylinuxfs formula keeps its shared files in ~/.anylinuxfs" {
@@ -326,7 +330,7 @@ make_superseded_caches() {
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
   [ -d "$LEGACY/alpine/rootfs" ] && [ -f "$LEGACY/config.toml" ]
-  [ ! -e "$LEGACY/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
+  [ -d "$LEGACY/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
 }
 
 @test "~/.anylinuxfs stays while a VM runs or before the new guest is verified" {
@@ -340,16 +344,16 @@ make_superseded_caches() {
   [ -d "$LEGACY/alpine/rootfs" ]
 }
 
-@test "legacy_state reports none, ntfsmac_only or other_content" {
+@test "legacy_state reports only the presence of a separate profile" {
   [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "none" ]
   mkdir -p "$LEGACY/alpine"
   touch "$LEGACY/config.toml"
-  [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "ntfsmac_only" ]
+  [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "present" ]
   touch "$LEGACY/notes"
-  [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "other_content" ]
+  [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "present" ]
 }
 
-# --- T16c: the guest ships with ntfsmac and is unpacked offline on first use ---------------------
+# --- T16c: the guest ships with ntfsgo and is unpacked offline on first use ---------------------
 
 make_guest_archive() {
   local src="$TEST_HOME/guest-src" dir="$TEST_HOME/shipped"
@@ -409,7 +413,7 @@ make_guest_archive() {
 }
 
 @test "an archive whose contents are not a complete guest fails closed" {
-  make_guest_archive "ntfsmac-alpine-v2|wrong"
+  make_guest_archive "ntfsgo-alpine-v2|wrong"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -ne 0 ]
   [ ! -e "$(runtime_alpine_cache_path "$TEST_HOME")" ]
@@ -446,13 +450,13 @@ make_guest_archive() {
   [[ "$output" == *"first run"* ]] || false
 }
 
-# A release install always ships the guest. If it is missing, ntfsmac never sets a guest up
+# A release install always ships the guest. If it is missing, ntfsgo never sets a guest up
 # online (anylinuxfs's own first boot would download one): it stops and says to reinstall.
 @test "a release install whose bundled guest is missing refuses to go online" {
   export NTFSMAC_GUEST_ARCHIVE_DIR="$TEST_HOME/none"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"reinstall ntfsmac"* ]] || false
+  [[ "$output" == *"reinstall ntfsgo"* ]] || false
   [[ "$output" != *"downloading"* ]] || false
   [ "$(runtime_alpine_cache_state "$TEST_HOME")" = "not_initialized" ]
 }

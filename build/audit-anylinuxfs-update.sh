@@ -2,7 +2,7 @@
 # Read-only preflight for a proposed anylinuxfs pin update.
 #
 # This does not check out the candidate, edit the submodule, or update sources.lock. It resolves
-# an already-fetched commit, summarizes the exact delta from the locked pin, and applies ntfsmac's
+# an already-fetched commit, summarizes the exact delta from the locked pin, and applies ntfsgo's
 # source transformations only to a disposable archive under TMPDIR. Passing this preflight means
 # "ready for human review and full gates", never "approved to merge".
 set -euo pipefail
@@ -103,8 +103,8 @@ if grep -Fxq 'download-dependencies.sh' <<< "$changed_files"; then
   download_contract_changed=true
 fi
 
-# Exercise the exact ntfsmac transformations against the candidate without checking it out.
-audit_tmp=$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-anylinuxfs-audit.XXXXXX")
+# Exercise the exact ntfsgo transformations against the candidate without checking it out.
+audit_tmp=$(mktemp -d "${TMPDIR:-/tmp}/ntfsgo-anylinuxfs-audit.XXXXXX")
 trap 'rm -rf "$audit_tmp"' EXIT
 git -C "$SOURCE_DIR" archive "$candidate_commit" | tar -x -C "$audit_tmp"
 runtime_alpine_load || fail "could not derive the locked Alpine runtime contract"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# build/build-guest.sh — builds the guest every ntfsmac release ships (T16c, D-S2 frozen per release).
+# build/build-guest.sh — builds the guest every ntfsgo release ships (T16c, D-S2 frozen per release).
 #
 # Runs the real first boot on this Mac, exactly the code path users ran before T16c (patched
 # init-rootfs → vm-setup.sh → guest prune), into an empty scratch home, then:
@@ -105,18 +105,18 @@ fix_guest_times() {
 }
 
 # first_boot <work> — installs the built tree into a scratch prefix and runs `anylinuxfs init` with a
-# fresh profile, the same first boot `ntfsmac mount` ran before T16c. Prints the profile folder.
+# fresh profile, the same first boot `ntfsgo mount` ran before T16c. Prints the profile folder.
 first_boot() {
   local work="$1" prefix home profile
   prefix="$work/prefix"
   home="$work/home"
-  profile="$home/Library/Application Support/ntfsmac-cli"
+  profile="$home/Library/Application Support/ntfsgo"
   rm -rf "$work"
-  mkdir -p "$prefix" "$profile" "$home/Library/Logs/ntfsmac-cli"
+  mkdir -p "$prefix" "$profile" "$home/Library/Logs/ntfsgo"
   NTFSMAC_SKIP_ROOT_CHECK=1 NTFSMAC_SKIP_RUNTIME_INIT=1 NTFSMAC_PREFIX="$prefix" \
-    NTFSMAC_PATH_SYMLINK="$work/no-path-link/ntfsmac" NTFSMAC_TARGET_HOME="$home" \
+    NTFSMAC_PATH_SYMLINK="$work/no-path-link/ntfsgo" NTFSMAC_TARGET_HOME="$home" \
     bash "$REPO_ROOT/install.sh" --no-path-link >&2 || stop "install.sh into the scratch prefix failed"
-  NTFSMAC_PROFILE_DIR="$profile" NTFSMAC_LOG_DIR="$home/Library/Logs/ntfsmac-cli" "$prefix/bin/anylinuxfs" init >&2 \
+  NTFSMAC_PROFILE_DIR="$profile" NTFSMAC_LOG_DIR="$home/Library/Logs/ntfsgo" "$prefix/bin/anylinuxfs" init >&2 \
     || stop "the first boot (anylinuxfs init) failed"
   printf '%s\n' "$profile"
 }
@@ -142,7 +142,7 @@ main() {
     cache="$from_cache"
   else
     local profile
-    profile="$(first_boot "${NTFSMAC_GUEST_BUILD_HOME:-${TMPDIR:-/tmp}/ntfsmac-guest-build}")"
+    profile="$(first_boot "${NTFSMAC_GUEST_BUILD_HOME:-${TMPDIR:-/tmp}/ntfsgo-guest-build}")"
     cache="$profile/$ALPINE_RUNTIME_BASE_DIR"
   fi
   [[ -d "$cache" && ! -L "$cache" ]] || stop "no guest cache at the expected path"
@@ -151,7 +151,7 @@ main() {
   local home_like state
   home_like="$(mktemp -d "${TMPDIR:-/tmp}/build-guest-state.XXXXXX")"
   mkdir -p "$home_like/Library/Application Support"
-  ln -s "$(cd "$cache/.." && pwd)" "$home_like/Library/Application Support/ntfsmac-cli"
+  ln -s "$(cd "$cache/.." && pwd)" "$home_like/Library/Application Support/ntfsgo"
   state="$(NTFSMAC_PRODUCT=cli runtime_alpine_cache_state "$home_like")"
   rm -rf "$home_like"
   [[ "$state" == initialized ]] || stop "the guest cache is not a complete guest for this runtime version (state: $state)"

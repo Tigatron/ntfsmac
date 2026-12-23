@@ -51,7 +51,7 @@ SH
 @test "Unicode: unmount picker keeps nested Chinese names, spaces, parentheses and percent text" {
   local path="/Volumes/备份 2026/原始 (春季) 檔案%20"
   export MOUNT_TABLE="/dev/disk6s2 on /Volumes/原生 分區 (ntfs, local)
-disk7s2.local:/mnt/ntfsmac-disk7s2 on $path (nfs, nodev, nosuid, mounted by test)"
+disk7s2.local:/mnt/ntfsgo-disk7s2 on $path (nfs, nodev, nosuid, mounted by test)"
   run "$ROOT/cli/commands/unmount.sh" <<< "1"
   [ "$status" -eq 0 ]
   [[ "$output" == *"$path"* ]]
@@ -59,7 +59,7 @@ disk7s2.local:/mnt/ntfsmac-disk7s2 on $path (nfs, nodev, nosuid, mounted by test
 }
 
 @test "Unicode: escaped spaces in the mount table do not become literal backslash text" {
-  export MOUNT_TABLE='disk7s2.local:/mnt/ntfsmac-disk7s2 on /Volumes/公司\040数据/會議\040記錄 (nfs, soft)'
+  export MOUNT_TABLE='disk7s2.local:/mnt/ntfsgo-disk7s2 on /Volumes/公司\040数据/會議\040記錄 (nfs, soft)'
   export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk7s2 on /Volumes/公司 数据/會議 記錄 (ntfs3, mounted by test) VM[cpus: 2, ram: 512 MiB]"
   run "$ROOT/cli/commands/unmount.sh" <<< "1"
   [ "$status" -eq 0 ]
@@ -71,7 +71,7 @@ disk7s2.local:/mnt/ntfsmac-disk7s2 on $path (nfs, nodev, nosuid, mounted by test
   local path="/Volumes/旧照片 (备份)/台北 行"
   export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk7s2 on /Volumes/旧照片 (备份)/别处 (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]
 /dev/disk7s3 on $path (ntfs3, iocharset=utf8, mounted by test) VM[cpus: 2, ram: 512 MiB]"
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT='disk7s3.local:/mnt/ntfsmac-disk7s3 on /Volumes/旧照片 (备份)/台北 行 (nfs, soft, nodev)'
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT='disk7s3.local:/mnt/ntfsgo-disk7s3 on /Volumes/旧照片 (备份)/台北 行 (nfs, soft, nodev)'
   run bash -c 'source "$1/cli/lib/security-transaction.sh"; security_mount_point_for_session disk7s3' _ "$ROOT"
   [ "$status" -eq 0 ]
   [ "$output" = "$path" ]
@@ -80,7 +80,7 @@ disk7s2.local:/mnt/ntfsmac-disk7s2 on $path (nfs, nodev, nosuid, mounted by test
   [ "$output" = "disk7s3" ]
   run bash -c 'source "$1/cli/lib/security-transaction.sh"; security_source_for_mount_point "$2"' _ "$ROOT" "$path"
   [ "$status" -eq 0 ]
-  [ "$output" = "disk7s3.local:/mnt/ntfsmac-disk7s3" ]
+  [ "$output" = "disk7s3.local:/mnt/ntfsgo-disk7s3" ]
   run bash -c 'source "$1/cli/lib/security-transaction.sh"; security_session_for_target "/Volumes/旧照片"' _ "$ROOT"
   [ "$status" -ne 0 ]
 }
@@ -94,10 +94,10 @@ disk7s2.local:/mnt/ntfsmac-disk7s2 on $path (nfs, nodev, nosuid, mounted by test
 
 @test "Unicode: a literal backslash before 040 survives one decoding pass in a C locale" {
   export LC_ALL=C
-  export MOUNT_TABLE='disk8.local:/mnt/ntfsmac-disk8 on /Volumes/測試\134040 on 旅行 (nfs, soft)'
+  export MOUNT_TABLE='disk8.local:/mnt/ntfsgo-disk8 on /Volumes/測試\134040 on 旅行 (nfs, soft)'
   run bash -c 'source "$1/cli/lib/list-drives.sh"; list_active_nfs_mounts' _ "$ROOT"
   [ "$status" -eq 0 ]
-  [ "$output" = $'/Volumes/測試\\040 on 旅行\tdisk8.local:/mnt/ntfsmac-disk8' ]
+  [ "$output" = $'/Volumes/測試\\040 on 旅行\tdisk8.local:/mnt/ntfsgo-disk8' ]
 }
 
 @test "Unicode: ignore other filesystems, malformed entries and paths outside /Volumes" {
@@ -115,7 +115,7 @@ disk7.local:/mnt/Test on /Volumes/分区 (nfs, soft'
   run "$ROOT/cli/commands/unmount.sh" "$path"
   [ "$status" -ne 0 ]
   [ ! -e "$ARGS" ]
-  export MOUNT_TABLE="disk7s2.local:/mnt/ntfsmac-disk7s2 on $path (nfs, nodev, nosuid)"
+  export MOUNT_TABLE="disk7s2.local:/mnt/ntfsgo-disk7s2 on $path (nfs, nodev, nosuid)"
   run "$ROOT/cli/commands/unmount.sh" <<< "1"
   [ "$status" -ne 0 ]
   [ ! -e "$ARGS" ]
@@ -140,14 +140,14 @@ disk7.local:/mnt/Test on /Volumes/分区 (nfs, soft'
   [ ! -e "$tree/lib/obsolete.sh" ]
   [ -f "$tree/guest/preserve" ]
   cmp "$tree/lib/mount-table.sh" "$ROOT/cli/lib/mount-table.sh"
-  export MOUNT_TABLE="disk7s2.local:/mnt/ntfsmac-disk7s2 on $path (nfs, nodev, nosuid)"
-  run "$prefix/bin/ntfsmac" unmount <<< "1"
+  export MOUNT_TABLE="disk7s2.local:/mnt/ntfsgo-disk7s2 on $path (nfs, nodev, nosuid)"
+  run "$prefix/bin/ntfsgo" unmount <<< "1"
   [ "$status" -eq 0 ]
   [[ "$output" == *"$path"* ]]
   [ "$(sed -n '2p' "$ARGS")" = "/dev/disk7s2" ]
 }
 
-@test "Unicode: migrating a legacy home preserves user data and updated settings" {
+@test "Unicode: a Unicode home preserves separate user data and updated settings" {
   unset NTFSMAC_PRODUCT NTFSMAC_PROFILE_DIR NTFSMAC_LOG_DIR
   export NTFSMAC_SOURCES_LOCK="$ROOT/build/sources.lock"
   source "$ROOT/build/lib/lock.sh"
@@ -155,20 +155,19 @@ disk7.local:/mnt/Test on /Volumes/分区 (nfs, soft'
   runtime_alpine_load
   local legacy="$HOME/.anylinuxfs" profile base
   profile="$(runtime_alpine_profile_dir "$HOME")"
-  [ "$profile" = "$HOME/Library/Application Support/ntfsmac-cli" ]
+  [ "$profile" = "$HOME/Library/Application Support/ntfsgo" ]
   mkdir -p "$legacy/alpine/rootfs" "$HOME/另存資料"
   printf 'name = "資料 備份 100%%"\n' > "$legacy/config.toml"
-  printf '512\n' > "$legacy/ntfsmac-vm-sizing"
+  printf '512\n' > "$legacy/ntfsgo-vm-sizing"
   printf '相片%%20\n' > "$legacy/保留 中文.txt"
   ln -s "$HOME/另存資料" "$legacy/alpine-3.20-aaaaaaaaaaaa-bbbbbbbbbbbb"
-  runtime_alpine_standalone_anylinuxfs() { return 1; }
   runtime_alpine_vm_running() { return 1; }
 
-  # Until the replacement guest validates, legacy cache and files must remain.
+  # Neither first use nor validation may change or import a foreign profile.
   run runtime_alpine_prepare_cache "$HOME"
   [ "$status" -eq 0 ]
-  cmp "$legacy/config.toml" "$profile/config.toml"
-  cmp "$legacy/ntfsmac-vm-sizing" "$profile/ntfsmac-vm-sizing"
+  [ ! -e "$profile/config.toml" ]
+  [ ! -e "$profile/ntfsgo-vm-sizing" ]
   [ -d "$legacy/alpine/rootfs" ]
   printf 'name = "新的設定"\n' > "$profile/config.toml"
   base="$(runtime_alpine_cache_path "$HOME")"
@@ -182,9 +181,11 @@ disk7.local:/mnt/Test on /Volumes/分区 (nfs, soft'
   run runtime_alpine_prepare_cache "$HOME"
   [ "$status" -eq 0 ]
   [ "$(cat "$profile/config.toml")" = 'name = "新的設定"' ]
-  [ ! -e "$legacy/alpine" ]
+  [ -d "$legacy/alpine/rootfs" ]
+  [ "$(cat "$legacy/config.toml")" = 'name = "資料 備份 100%"' ]
+  [ "$(cat "$legacy/ntfsgo-vm-sizing")" = '512' ]
   [ -L "$legacy/alpine-3.20-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
   [ -d "$HOME/另存資料" ]
   [ "$(cat "$legacy/保留 中文.txt")" = '相片%20' ]
-  [ "$(NTFSMAC_PRODUCT=app runtime_alpine_profile_dir "$HOME")" = "$HOME/Library/Application Support/ntfsmac-app" ]
+  [ "$(NTFSMAC_PRODUCT=app runtime_alpine_profile_dir "$HOME")" = "$HOME/Library/Application Support/ntfsgo" ]
 }

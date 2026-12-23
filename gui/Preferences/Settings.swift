@@ -212,7 +212,7 @@ public final class Settings: ObservableObject {
         case .disabled, .enabled:
             return nil
         case .requiresApproval:
-            return "Allow ntfsmac in System Settings > General > Login Items."
+            return "Allow NTFSGo in System Settings > General > Login Items."
         case .unavailable:
             return "Launch at login is unavailable for this app bundle."
         }
@@ -225,9 +225,9 @@ public final class Settings: ObservableObject {
     }
 
     private enum Keys {
-        static let launchAtLogin = "com.khr898.ntfsmac.settings.launchAtLogin"
-        static let preservePrivateRelay = "com.khr898.ntfsmac.settings.preservePrivateRelay"
-        static let retiredProxyMode = "com.khr898.ntfsmac.settings.proxyMode"
-        static let retiredCustomProxyURL = "com.khr898.ntfsmac.settings.customProxyURL"
+        static let launchAtLogin = "io.github.tigatron.ntfsgo.settings.launchAtLogin"
+        static let preservePrivateRelay = "io.github.tigatron.ntfsgo.settings.preservePrivateRelay"
+        static let retiredProxyMode = "io.github.tigatron.ntfsgo.settings.proxyMode"
+        static let retiredCustomProxyURL = "io.github.tigatron.ntfsgo.settings.customProxyURL"
     }
 }

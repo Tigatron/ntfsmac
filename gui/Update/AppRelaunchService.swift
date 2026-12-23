@@ -41,13 +41,13 @@ public struct RealAppRelaunchService: AppRelaunching {
             throw AppRelaunchError.activeMountsPresent
         }
 
-        let mainExecutable = stagedAppURL.appendingPathComponent("Contents/MacOS/ntfsmac-gui")
+        let mainExecutable = stagedAppURL.appendingPathComponent("Contents/MacOS/ntfsgo-gui")
         guard FileManager.default.fileExists(atPath: mainExecutable.path) else {
             throw AppRelaunchError.stagedAppNotFound
         }
 
         let tempScript = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ntfsmac-update-swap-\(UUID().uuidString).sh")
+            .appendingPathComponent("ntfsgo-update-swap-\(UUID().uuidString).sh")
 
         let scriptContent = """
         #!/bin/sh

@@ -5,7 +5,7 @@ import CryptoKit
 // Per-operation authorization (T12a, maintainer decision D2: privilege is granted per task, never
 // kept). How it works, briefly:
 //   1. The root helper defines one Authorization Services *right* per privileged operation
-//      (`com.khr898.ntfsmac.mount`, …) whose rule demands an admin's password every time
+//      (`io.github.tigatron.ntfsgo.mount`, …) whose rule demands an admin's password every time
 //      (`shared=false`: never reused by another request; `timeout=30` only so the helper can check
 //      the grant it was handed) and is never satisfied just by being root (`allow-root=false`).
 //   2. Before a privileged call the GUI asks macOS for that right. macOS shows its own password /
@@ -20,21 +20,21 @@ import CryptoKit
 public enum PrivilegedOperation: String, CaseIterable, Sendable {
     case mount, unmount, install, remove, uninstall, teardown
 
-    public var rightName: String { "com.khr898.ntfsmac.\(rawValue)" }
+    public var rightName: String { "io.github.tigatron.ntfsgo.\(rawValue)" }
 
     /// Shown by macOS in the authorization sheet.
     public var prompt: String {
         switch self {
-        case .mount: "ntfsmac wants to mount a drive."
-        case .unmount: "ntfsmac wants to unmount a drive."
-        case .install: "ntfsmac wants to finish setting up."
-        case .remove: "ntfsmac wants to remove its command-line tools and cached files."
-        case .uninstall: "ntfsmac wants to remove its privileged helper."
-        case .teardown: "ntfsmac wants to clean up network protection for a drive."
+        case .mount: "NTFSGo wants to mount a drive."
+        case .unmount: "NTFSGo wants to unmount a drive."
+        case .install: "NTFSGo wants to finish setting up."
+        case .remove: "NTFSGo wants to remove its command-line tools and cached files."
+        case .uninstall: "NTFSGo wants to remove its privileged helper."
+        case .teardown: "NTFSGo wants to clean up network protection for a drive."
         }
     }
 
-    /// Authorization rule for every ntfsmac right: an admin must authenticate, the credential stays
+    /// Authorization rule for every ntfsgo right: an admin must authenticate, the credential stays
     /// inside the one authorization the GUI made for this action (`shared=false`, so another request
     /// always asks again), and a root caller gets no shortcut. `timeout` is Apple's
     /// authenticate-admin-nonshared value: long enough for the helper's no-UI check of the grant it
@@ -50,7 +50,7 @@ public enum PrivilegedOperation: String, CaseIterable, Sendable {
         "timeout": credentialTimeout,
         "allow-root": false,
         "version": 1,
-        "comment": "ntfsmac: one administrator approval per privileged action (D2).",
+        "comment": "ntfsgo: one administrator approval per privileged action (D2).",
     ] }
 }
 
@@ -59,7 +59,7 @@ public protocol AuthorizationVerifying: Sendable {
     func verify(_ operation: PrivilegedOperation, externalForm: Data) -> Bool
 }
 
-/// Reads and (re)writes the authorization database entries for ntfsmac's rights.
+/// Reads and (re)writes the authorization database entries for ntfsgo's rights.
 public enum OperationRights {
     /// True when the right exists with exactly our rule's security-relevant fields. Anyone may
     /// *add* a right to the authorization database (`config.add.` is open), so a right that was

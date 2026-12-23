@@ -81,7 +81,7 @@ public struct StatusIconView: View {
         let configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         let symbol = NSImage(
             systemSymbolName: "externaldrive.fill",
-            accessibilityDescription: "ntfsmac"
+            accessibilityDescription: "NTFSGo"
         )?.withSymbolConfiguration(configuration)
         let image = (symbol?.copy() as? NSImage) ?? NSImage(size: NSSize(width: 15, height: 12))
         image.isTemplate = true

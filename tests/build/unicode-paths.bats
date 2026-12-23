@@ -16,6 +16,9 @@ setup() {
   patch_anylinuxfs_unicode_paths "$WORK"
   patch_anylinuxfs_unicode_paths "$WORK"
   [ "$(grep -c '^fn ntfsmac_export_alias' "$src/cmd_mount.rs")" -eq 1 ]
+  grep -Fq '.get(..7)' "$src/cmd_mount.rs"
+  grep -Fq 'eq_ignore_ascii_case(b"ntfsgo-")' "$src/cmd_mount.rs"
+  grep -Fq 'format!("ntfsgo-{id}")' "$src/cmd_mount.rs"
   grep -Fq 'ntfsmac_volume_path(&url)' "$src/diskutil/darwin.rs"
   grep -Fq 'let custom_mount_point = config.custom_mount_name().is_some()' "$src/vm.rs"
   grep -Fq 'pub ntfsmac_export_name: Option<String>' "$src/settings.rs"

@@ -5,14 +5,14 @@
 # Ordering: must run AFTER patch-unplug-watch.sh, which supplies the strict
 # ntfsmac_source_bsd_name() validator reused by ntfsmac_export_alias().
 #
-# Upstream vs ntfsmac-specific hunks (for future pin updates / removal):
+# Upstream vs ntfsgo-specific hunks (for future pin updates / removal):
 #   - Upstreamable generic fixes (drop once merged into pinned nohajc/anylinuxfs):
 #     diskutil/mod.rs (Unicode scalar truncation), diskutil/darwin.rs (single-pass
 #     file: URL decode), fsutil.rs & cmd_mount.rs (direct mount/unmount/open argv
 #     and propagating non-zero unmount exits across parallel_unmount_recursive).
 #   - Product-specific workaround (retain while macOS NFS rejects non-ASCII export
 #     paths or vmproxy parses positional mount names without `--`):
-#     cmd_mount.rs / settings.rs / vm.rs (ASCII `/mnt/ntfsmac-<disk>` export alias
+#     cmd_mount.rs / settings.rs / vm.rs (ASCII `/mnt/ntfsgo-<disk>` export alias
 #     separated from the literal macOS local mount point).
 patch_anylinuxfs_unicode_paths() (
   local cache_dir="$1" patch_file

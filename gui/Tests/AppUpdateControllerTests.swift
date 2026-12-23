@@ -68,7 +68,7 @@ private final class FakeAppRelaunchService: AppRelaunching, @unchecked Sendable 
 @Test func controllerTransitionsToUpdateAvailableWhenNewerVersionFound() async {
     let info = ReleaseUpdateInfo(
         tagName: "v2.4.0",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg")!,
         assetSize: 1000,
         releaseNotes: "New features"
     )
@@ -102,7 +102,7 @@ private final class FakeAppRelaunchService: AppRelaunching, @unchecked Sendable 
 @Test func controllerDownloadAndPrepareFlowCompletesToReadyToRestart() async {
     let info = ReleaseUpdateInfo(
         tagName: "v2.4.0",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg")!,
         assetSize: 1000,
         releaseNotes: "New features"
     )
@@ -156,10 +156,10 @@ private final class RecordingExtractionService: UpdateExtracting, @unchecked Sen
 @Test func unreadableSignatureDownloadReachesExtractorAsNil() async {
     let info = ReleaseUpdateInfo(
         tagName: "v2.4.0",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg")!,
         assetSize: 1000,
         releaseNotes: "",
-        signatureURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg.sig")!
+        signatureURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg.sig")!
     )
     let missingFile = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString)")
     let extraction = RecordingExtractionService()

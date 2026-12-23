@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # patch_anylinuxfs_profile_dir <cache_dir> / patch_init_rootfs_profile_dir <init_rootfs_dir>
 #
-# T16c + D8: the CLI and the GUI each keep their own guest, settings and logs under
-# ~/Library/Application Support/ntfsmac-{cli,app} and ~/Library/Logs/ntfsmac-{cli,app}. Upstream
+# The CLI and GUI share one guest, settings and logs under
+# ~/Library/Application Support/ntfsgo and ~/Library/Logs/ntfsgo. Upstream
 # hard-codes ~/.anylinuxfs (profile + config.toml) and ~/Library/Logs, so these patches let the
 # caller choose with two env vars:
 #   NTFSMAC_PROFILE_DIR  replaces ~/.anylinuxfs   (anylinuxfs profile/config, init-rootfs user store)
@@ -70,7 +70,7 @@ for old, new, count in replacements:
 text = text.rstrip("\n") + '''
 
 // ntfsmac-profile-dir:begin
-/// ntfsmac: a state folder chosen by the caller (`NTFSMAC_PROFILE_DIR`, `NTFSMAC_LOG_DIR`). Unset is
+/// ntfsgo: a state folder chosen by the caller (`NTFSMAC_PROFILE_DIR`, `NTFSMAC_LOG_DIR`). Unset is
 /// `None` (upstream default). Set but empty, relative or containing `..` is an error, so a bad value
 /// never falls back to ~/.anylinuxfs without anyone noticing.
 pub(crate) fn ntfsmac_dir_override(name: &str) -> anyhow::Result<Option<PathBuf>> {
@@ -101,8 +101,8 @@ mod ntfsmac_dir_override_tests {
 
     #[test]
     fn absolute_is_used() {
-        let got = ntfsmac_check_dir("X", Some("/Users/a/Library/Application Support/ntfsmac-cli/guest".into())).unwrap();
-        assert_eq!(got, Some(PathBuf::from("/Users/a/Library/Application Support/ntfsmac-cli/guest")));
+        let got = ntfsmac_check_dir("X", Some("/Users/a/Library/Application Support/ntfsgo/guest".into())).unwrap();
+        assert_eq!(got, Some(PathBuf::from("/Users/a/Library/Application Support/ntfsgo/guest")));
     }
 
     #[test]

@@ -12,11 +12,11 @@ setup() {
   # Scratch, never the real /usr/local/bin — a test run must never symlink into shared system
   # state. Nested one level so link_into_path()'s mkdir -p is actually exercised.
   SYMLINK_DIR="$(mktemp -d)/bin"
-  export NTFSMAC_PATH_SYMLINK="$SYMLINK_DIR/ntfsmac"
+  export NTFSMAC_PATH_SYMLINK="$SYMLINK_DIR/ntfsgo"
   export NTFSMAC_SKIP_ROOT_CHECK=1
   export NTFSMAC_SKIP_RUNTIME_INIT=1
   export NTFSMAC_RUNTIME_HOME_OVERRIDE="$PREFIX_DIR/runtime-home"
-  # install.sh wipes <target home>/.anylinuxfs/alpine-* caches; never let it resolve the real
+  # install.sh resets ntfsgo guest caches; never let it resolve the real
   # user's home (via dscl) and delete their live guest cache.
   export NTFSMAC_TARGET_HOME="$PREFIX_DIR/target-home"
   mkdir -p "$NTFSMAC_TARGET_HOME"
@@ -43,7 +43,7 @@ teardown() {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ -x "$PREFIX_DIR/bin/anylinuxfs" ]
-  [ -x "$PREFIX_DIR/bin/ntfsmac" ]
+  [ -x "$PREFIX_DIR/bin/ntfsgo" ]
   [ ! -e "$PREFIX_DIR/libexec/gvproxy" ]
   [ -x "$PREFIX_DIR/libexec/vmnet-helper" ]
   [ -x "$PREFIX_DIR/libexec/vmproxy" ]
@@ -60,18 +60,26 @@ teardown() {
   [ "$status" -eq 0 ]
   run cmp "$REPO_ROOT/gui/Info.plist" "$PREFIX_DIR/libexec/ntfsmac/lib/product-info.plist"
   [ "$status" -eq 0 ]
-  run "$PREFIX_DIR/bin/ntfsmac" diagnose --json
+  run "$PREFIX_DIR/bin/ntfsgo" diagnose --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_RELEASE\""* ]] || false
+  [[ "$output" == *"\"ntfsgo_version\":\"$EXPECTED_RELEASE\""* ]] || false
   [[ "$output" == *"\"build_version\":\"$EXPECTED_BUILD\""* ]]
 }
 
-@test "symlinks ntfsmac onto an already-on-PATH directory automatically" {
+@test "symlinks ntfsgo onto an already-on-PATH directory automatically" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ -L "$NTFSMAC_PATH_SYMLINK" ]
-  [ "$(readlink "$NTFSMAC_PATH_SYMLINK")" = "$PREFIX_DIR/bin/ntfsmac" ]
+  [ "$(readlink "$NTFSMAC_PATH_SYMLINK")" = "$PREFIX_DIR/bin/ntfsgo" ]
   [[ "$output" == *"linked $NTFSMAC_PATH_SYMLINK"* ]]
+}
+
+@test "the PATH link never replaces an unrelated command" {
+  mkdir -p "$SYMLINK_DIR"
+  ln -s "$PREFIX_DIR/unrelated-command" "$NTFSMAC_PATH_SYMLINK"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$NTFSMAC_PATH_SYMLINK")" = "$PREFIX_DIR/unrelated-command" ]
 }
 
 @test "self-elevates via sudo when not root to enforce root:wheel installation" {
@@ -115,10 +123,10 @@ STUB
   [[ "$output" == anylinuxfs* ]]
 }
 
-@test "NTFSMAC_REPO defaults to khr898/ntfsmac (no YOURUSERNAME literal)" {
+@test "NTFSMAC_REPO defaults to Tigatron/ntfsmac (no YOURUSERNAME literal)" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"khr898/ntfsmac"* ]] || false
+  [[ "$output" == *"Tigatron/ntfsmac"* ]] || false
   run grep -c "YOURUSERNAME" "$SCRIPT"
   [ "$status" -ne 0 ]
 }
@@ -144,19 +152,19 @@ STUB
   [ ! -e "$PREFIX_DIR/bin/anylinuxfs" ]
 }
 
-@test "ntfsmac dispatcher routes to mount/unmount/diagnose" {
+@test "ntfsgo dispatcher routes to mount/unmount/diagnose" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  run "$PREFIX_DIR/bin/ntfsmac" diagnose --json
+  run "$PREFIX_DIR/bin/ntfsgo" diagnose --json
   [[ "$output" == \{*\} ]] || false
   [[ "$output" == *'"diagnostic_schema":8'* ]] || false
-  [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_RELEASE\""* ]]
+  [[ "$output" == *"\"ntfsgo_version\":\"$EXPECTED_RELEASE\""* ]]
 }
 
-@test "ntfsmac help lists every real command, none left off" {
+@test "ntfsgo help lists every real command, none left off" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  run "$PREFIX_DIR/bin/ntfsmac" help
+  run "$PREFIX_DIR/bin/ntfsgo" help
   [ "$status" -eq 0 ]
   [[ "$output" == *"mount "* ]] || false
   [[ "$output" == *"unmount "* ]] || false
@@ -164,30 +172,30 @@ STUB
   [[ "$output" == *"uninstall"* ]]
 }
 
-@test "ntfsmac mount help reflects NTFS and ext support" {
+@test "ntfsgo mount help reflects NTFS and ext support" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  run "$PREFIX_DIR/bin/ntfsmac" help
+  run "$PREFIX_DIR/bin/ntfsgo" help
   [ "$status" -eq 0 ]
   [[ "$output" == *"NTFS"* ]] || false
   [[ "$output" == *"ext"* ]]
 }
 
-@test "ntfsmac with no args and --help both show the same help" {
+@test "ntfsgo with no args and --help both show the same help" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  run "$PREFIX_DIR/bin/ntfsmac"
+  run "$PREFIX_DIR/bin/ntfsgo"
   [ "$status" -eq 0 ]
   [[ "$output" == *"commands:"* ]] || false
-  run "$PREFIX_DIR/bin/ntfsmac" --help
+  run "$PREFIX_DIR/bin/ntfsgo" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"commands:"* ]]
 }
 
-@test "ntfsmac with an unknown command exits non-zero and still shows help" {
+@test "ntfsgo with an unknown command exits non-zero and still shows help" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  run "$PREFIX_DIR/bin/ntfsmac" bogus
+  run "$PREFIX_DIR/bin/ntfsgo" bogus
   [ "$status" -ne 0 ]
   [[ "$output" == *"unknown command"* ]] || false
   [[ "$output" == *"commands:"* ]]
@@ -195,7 +203,7 @@ STUB
 
 @test "update: superseded guests in this product's folder go, settings and legacy ~/.anylinuxfs stay (D8/D10)" {
   local fake_home="$PREFIX_DIR/fakeuser_home"
-  local profile="$fake_home/Library/Application Support/ntfsmac-cli"
+  local profile="$fake_home/Library/Application Support/ntfsgo"
   mkdir -p "$fake_home/.anylinuxfs/alpine-old-123" "$profile/alpine-old-789" "$profile/alpine-x.preserved-1"
   touch "$profile/config.toml"
   NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
@@ -203,7 +211,7 @@ STUB
   [ ! -d "$profile/alpine-old-789" ]
   [ ! -d "$profile/alpine-x.preserved-1" ]
   [ -f "$profile/config.toml" ]
-  # Legacy state may be shared with a standalone anylinuxfs; the first mount migrates it safely.
+  # Leave separate anylinuxfs state untouched.
   [ -d "$fake_home/.anylinuxfs/alpine-old-123" ]
 }
 
@@ -220,7 +228,8 @@ STUB
 }
 
 @test "update: files a previous version left in libexec/ntfsmac are removed (D10)" {
-  mkdir -p "$PREFIX_DIR/libexec/ntfsmac/commands" "$PREFIX_DIR/libexec/ntfsmac/guest"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
   touch "$PREFIX_DIR/libexec/ntfsmac/commands/retired.sh" "$PREFIX_DIR/libexec/ntfsmac/guest/old.tar.zst" \
     "$PREFIX_DIR/libexec/ntfsmac/cli-tree.sha256"
   run "$SCRIPT"
@@ -296,9 +305,25 @@ make_tree_with_guest() {
   cp "$REPO_ROOT/build/sources.lock" "$TREE/build/"
   cp "$REPO_ROOT/build/lib/lock.sh" "$TREE/build/lib/"
   printf 'guest' > "$TREE/vendor/guest/guest.tar.xz"
-  printf 'GUEST_ARCHIVE=guest.tar.xz\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=x\n' \
-    "$(shasum -a 256 "$TREE/vendor/guest/guest.tar.xz" | cut -d' ' -f1)" > "$TREE/build/guest.lock"
-  printf 'source' > "$TREE/vendor/guest/ntfsmac-guest-source.tar"
+  source "$TREE/build/lib/lock.sh"
+  source "$TREE/cli/lib/runtime-alpine.sh"
+  runtime_alpine_load
+  printf 'GUEST_ARCHIVE=guest.tar.xz\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=%s\n' \
+    "$(shasum -a 256 "$TREE/vendor/guest/guest.tar.xz" | cut -d' ' -f1)" "$ALPINE_RUNTIME_VERSION" > "$TREE/build/guest.lock"
+  printf 'source' > "$TREE/vendor/guest/ntfsgo-guest-source.tar"
+}
+
+@test "guest: a matching checksum for another runtime cannot replace an installed guest" {
+  make_tree_with_guest
+  local installed="$PREFIX_DIR/libexec/ntfsmac/guest" profile="$NTFSMAC_TARGET_HOME/Library/Application Support/ntfsgo"
+  mkdir -p "$installed" "$profile/alpine-current" "$PREFIX_DIR/bin"
+  touch "$installed/guest.tar.xz" "$PREFIX_DIR/bin/ntfsgo"
+  sed -i '' 's/^GUEST_RUNTIME_VERSION=.*/GUEST_RUNTIME_VERSION=other/' "$TREE/build/guest.lock"
+  run "$TREE/install.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"guest runtime version mismatch"* ]] || false
+  [ -f "$installed/guest.tar.xz" ]
+  [ -d "$profile/alpine-current" ]
 }
 
 @test "guest: a tree that ships the guest installs it next to lib/ and skips the network first boot" {
@@ -309,7 +334,7 @@ make_tree_with_guest() {
   [ "$status" -eq 0 ]
   [ -f "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/guest.tar.xz" ]
   [ -f "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/guest.lock" ]
-  [ ! -e "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/ntfsmac-guest-source.tar" ]
+  [ ! -e "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/ntfsgo-guest-source.tar" ]
   [[ "$output" != *"installing Alpine runtime"* ]] || false
   [[ "$output" == *"bundled guest"* ]] || false
 }
@@ -366,18 +391,32 @@ make_tree_with_guest() {
 @test "product: --product app --prefix stages a GUI runtime with no PATH link" {
   local runtime="$PREFIX_DIR/gui runtime"
   unset NTFSMAC_PREFIX
+  local profile="$NTFSMAC_TARGET_HOME/Library/Application Support/ntfsgo"
+  mkdir -p "$profile/alpine-old"
+  touch "$profile/config.toml"
   run "$SCRIPT" --product app --prefix "$runtime"
   [ "$status" -eq 0 ]
   [ -x "$runtime/bin/anylinuxfs" ]
+  [ ! -e "$profile/alpine-old" ]
+  [ -f "$profile/config.toml" ]
   [ "$(cat "$runtime/libexec/ntfsmac/product")" = "app" ]
   [ ! -e "$NTFSMAC_PATH_SYMLINK" ]
-  grep -qF "LIBEXEC=\"$runtime/libexec/ntfsmac\"" "$runtime/bin/ntfsmac"
+  grep -qF "LIBEXEC=\"$runtime/libexec/ntfsmac\"" "$runtime/bin/ntfsgo"
 }
 
 @test "product: a CLI install carries no product marker" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -e "$PREFIX_DIR/libexec/ntfsmac/product" ]
+}
+
+@test "product: refuse to overwrite another installation at an overridden prefix" {
+  mkdir -p "$PREFIX_DIR/libexec/ntfsmac/commands"
+  touch "$PREFIX_DIR/libexec/ntfsmac/commands/mount.sh"
+  run "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"another installation"* ]] || false
+  [ ! -e "$PREFIX_DIR/bin/ntfsgo" ]
 }
 
 @test "product: unknown products and a missing --prefix value are a HARD-STOP" {
@@ -392,5 +431,5 @@ make_tree_with_guest() {
 @test "product: the dispatcher help no longer claims to remove the GUI helper" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  ! grep -q 'GUI helper' "$PREFIX_DIR/bin/ntfsmac"
+  ! grep -q 'GUI helper' "$PREFIX_DIR/bin/ntfsgo"
 }

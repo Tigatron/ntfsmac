@@ -67,7 +67,7 @@ struct GlassCard: ViewModifier {
 }
 
 public extension View {
-    /// Compatibility-only window treatment; ntfsmac itself no longer opens a Settings window.
+    /// Compatibility-only window treatment; ntfsgo itself no longer opens a Settings window.
     @available(*, deprecated, message: "Settings is now presented inside the popover")
     func windowGlassBackground() -> some View { modifier(WindowGlassBackground()) }
     /// One Settings row's card chrome.

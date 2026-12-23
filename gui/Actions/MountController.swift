@@ -106,7 +106,7 @@ public final class MountController: ObservableObject {
     /// again (a second password sheet).
     private var unmountsInFlight: Set<String> = []
     /// A status-only session can be a transient observation while macOS refreshes its mount
-    /// table, or it can mean Finder removed the NFS share behind ntfsmac's back. Require the same
+    /// table, or it can mean Finder removed the NFS share behind ntfsgo's back. Require the same
     /// inconsistency twice before asking the helper to tear down the orphaned anylinuxfs session.
     /// An authoritative disappearance needs no debounce, but still routes through the helper so
     /// stale VM/PF/route state is cleaned instead of only disappearing from the GUI.
@@ -628,7 +628,7 @@ public final class MountController: ObservableObject {
             return "Invalid unmount target: \(target)"
         case HelperClientError.helper(let message):
             if message.contains("Couldn't communicate with a helper application") {
-                return "Couldn't communicate with the privileged helper. The background service is not running or may be disabled in System Settings ▸ General ▸ Login Items & Extensions (Allow in the Background). Run 'ntfsmac diagnose' for details."
+                return "Couldn't communicate with the privileged helper. The background service is not running or may be disabled in System Settings ▸ General ▸ Login Items & Extensions (Allow in the Background). Run 'ntfsgo diagnose' for details."
             }
             if message.hasPrefix("rejected: not authorized for") {
                 return "macOS didn't confirm the administrator approval. Press Retry and enter your password when asked."
@@ -645,7 +645,7 @@ public final class MountController: ObservableObject {
         default:
             let desc = error.localizedDescription
             if desc.contains("Couldn't communicate with a helper application") {
-                return "Couldn't communicate with the privileged helper. The background service is not running or may be disabled in System Settings ▸ General ▸ Login Items & Extensions (Allow in the Background). Run 'ntfsmac diagnose' for details."
+                return "Couldn't communicate with the privileged helper. The background service is not running or may be disabled in System Settings ▸ General ▸ Login Items & Extensions (Allow in the Background). Run 'ntfsgo diagnose' for details."
             }
             return desc
         }

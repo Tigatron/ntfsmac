@@ -37,7 +37,7 @@ private let sampleMultiDiskOutput = """
 }
 
 @Test func parsesMultipleDisksButExcludesExfatAlreadySupportedByMacOS() {
-    // macOS reads/writes exFAT natively, so ntfsmac must NOT surface exfat partitions —
+    // macOS reads/writes exFAT natively, so ntfsgo must NOT surface exfat partitions —
     // only NTFS (needs write help) + ext (unsupported by macOS) + BitLocker are in scope.
     // The exfat partition in the multi-disk fixture must be filtered client-side.
     let drives = DriveListParser.parse(sampleMultiDiskOutput)
@@ -202,7 +202,7 @@ private let sampleExtOutput = """
     // parser must map the whole "Linux Filesystem" prefix to a generic "ext" fstype — taking the
     // first token "Linux" instead leaves the row rejected by allowedFsTypes. This is the ext
     // equivalent of the NTFS "Microsoft Basic Data" regression above. Fixture is the real
-    // output shape from /usr/local/ntfsmac/bin/anylinuxfs list against an ext disk.
+    // output shape from /usr/local/ntfsgo/bin/anylinuxfs list against an ext disk.
     let realExtOutput = """
     /dev/disk4 (external, physical):
        #:                       TYPE NAME                    SIZE       IDENTIFIER
@@ -503,11 +503,11 @@ private final class FakeDriveListingHelper: DriveListingHelper {
     #expect(scanner.lastError == "list-for-app: anylinuxfs not found")
 }
 
-// D8: the app's guest and logs live in its own folders, not ~/.anylinuxfs.
+// The app's guest and logs use the same ntfsgo folders as the CLI.
 @MainActor @Test func appProductFoldersAreTheAppsOwn() {
     let home = URL(fileURLWithPath: "/Users/someone")
-    #expect(appProfileDirectory(home: home).path == "/Users/someone/Library/Application Support/ntfsmac-app")
-    #expect(appLogDirectory(home: home).path == "/Users/someone/Library/Logs/ntfsmac-app")
+    #expect(appProfileDirectory(home: home).path == "/Users/someone/Library/Application Support/ntfsgo")
+    #expect(appLogDirectory(home: home).path == "/Users/someone/Library/Logs/ntfsgo")
 }
 
 @Test func unicodeVolumeLabelPreservesMixedScriptsAndSpaces() {

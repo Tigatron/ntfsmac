@@ -3,7 +3,7 @@
 # (HelperService.listDrives). --prepare only readies the guest, so the helper can give that and
 # each listing their own time limit.
 #
-# Lists through the same guest a GUI mount uses: the user's ~/Library/Application Support/ntfsmac-app,
+# Lists through the same guest a GUI mount uses: the user's ~/Library/Application Support/ntfsgo,
 # prepared offline from the bundled guest first when it isn't ready (runtime_alpine_prepare_cache,
 # the mount path's own step). anylinuxfs sets its guest up as the user (it drops to SUDO_UID), so a
 # root-owned state folder fails with "permission denied" and nothing would ever list.
@@ -25,7 +25,7 @@ LIST_FOR_APP_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 source "$LIST_FOR_APP_DIR/list-drives.sh"
 
 load_runtime_alpine_contract_for_list || {
-  echo "list-for-app: the runtime's guest settings are missing (reinstall ntfsmac)" >&2
+  echo "list-for-app: the runtime's guest settings are missing (reinstall ntfsgo)" >&2
   exit 1
 }
 home="$(runtime_alpine_resolve_home)"
@@ -42,7 +42,7 @@ else
   anylinuxfs="$ANYLINUXFS_BIN"
 fi
 [[ -n "$anylinuxfs" && -x "$anylinuxfs" ]] || {
-  echo "list-for-app: anylinuxfs not found (reinstall ntfsmac)" >&2
+  echo "list-for-app: anylinuxfs not found (reinstall ntfsgo)" >&2
   exit 1
 }
 HOME="$home" exec "$anylinuxfs" list "$1"

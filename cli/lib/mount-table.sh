@@ -288,7 +288,7 @@ ntfsmac_nfs_mount_is_soft() {
 }
 
 # Shared by the diagnostic and the read-only acceptance check. The caller has
-# already identified an ntfsmac host and must fail closed on any parse error.
+# already identified an ntfsgo host and must fail closed on any parse error.
 ntfsmac_verify_nfs_line() {
   local source="$1" line="$2" mounts="$3" parameters="$4" point found
   ntfsmac_parse_nfs_mount "$line" || return 1
@@ -298,7 +298,7 @@ ntfsmac_verify_nfs_line() {
   ntfsmac_nfs_mount_is_soft "$source" "$point" "$parameters"
 }
 
-# True for an ntfsmac synthetic `<disk>[-N].local` hostname (case-insensitive to
+# True for an ntfsgo synthetic `<disk>[-N].local` hostname (case-insensitive to
 # match DNS semantics and Swift's MountTableParser).
 ntfsmac_is_local_nfs_host() {
   local host="${1:-}"
@@ -306,7 +306,7 @@ ntfsmac_is_local_nfs_host() {
   [[ "$host" =~ $local_re ]]
 }
 
-# Extract the BSD disk identifier (diskN or diskNsM) from an ntfsmac synthetic
+# Extract the BSD disk identifier (diskN or diskNsM) from an ntfsgo synthetic
 # `<device>[-N].local:/...` NFS export source (normalized to lowercase).
 ntfsmac_nfs_source_device() {
   local source="${1:-}"
@@ -316,11 +316,11 @@ ntfsmac_nfs_source_device() {
   printf '%s\n' "${BASH_REMATCH[1]}" | /usr/bin/tr '[:upper:]' '[:lower:]'
 }
 
-# Extract the BSD disk identifier from an explicit `/mnt/ntfsmac-<disk>` export alias
+# Extract the BSD disk identifier from an explicit `/mnt/ntfsgo-<disk>` export alias
 # (matching case-insensitively to stay aligned with Swift's MountTableParser).
 ntfsmac_nfs_export_device() {
   local source="${1:-}"
-  local pattern='^/mnt/[Nn][Tt][Ff][Ss][Mm][Aa][Cc]-([Dd][Ii][Ss][Kk][0-9]+([Ss][0-9]+)?)(/.*)?$'
+  local pattern='^/mnt/[Nn][Tt][Ff][Ss][Gg][Oo]-([Dd][Ii][Ss][Kk][0-9]+([Ss][0-9]+)?)(/.*)?$'
   ntfsmac_parse_nfs_source "$source" || return 1
   [[ "$NTFSMAC_NFS_EXPORT" =~ $pattern ]] || return 1
   printf '%s\n' "${BASH_REMATCH[1]}" | /usr/bin/tr '[:upper:]' '[:lower:]'
@@ -344,7 +344,7 @@ ntfsmac_is_vmnet_ip() {
   return 0
 }
 
-# True for ntfsmac vmnet NFS hosts: whole-disk or partitioned `<disk>[-N].local`
+# True for ntfsgo vmnet NFS hosts: whole-disk or partitioned `<disk>[-N].local`
 # and audited vmnet raw IP fallback addresses (172.16.0.0/12).
 ntfsmac_is_vmnet_nfs_host() {
   local host="${1:-}"
@@ -352,10 +352,10 @@ ntfsmac_is_vmnet_nfs_host() {
   ntfsmac_is_vmnet_ip "$host"
 }
 
-# True when an NFS mount source matches ntfsmac's export shape (excluding third-party NAS
+# True when an NFS mount source matches ntfsgo's export shape (excluding third-party NAS
 # exports such as `nas.example:/share`, `172.20.0.42:/Office`, or `192.168.127.2:/office`).
 # Both `<disk>[-N].local` and vmnet raw IP fallback require a valid `/mnt/<name>` export,
-# and `.local` sources with an `ntfsmac-<dev>` alias must match the hostname's device ID.
+# and `.local` sources with an `ntfsgo-<dev>` alias must match the hostname's device ID.
 # With allow_legacy_ip=1, also accepts legacy gvproxy test fixtures under `/export/` or `/mnt/`.
 ntfsmac_is_owned_nfs_source() {
   local source="${1:-}" allow_legacy="${2:-0}" src_dev="" exp_dev="" rest=""

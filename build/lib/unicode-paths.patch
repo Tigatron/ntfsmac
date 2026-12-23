@@ -25,19 +25,19 @@ index 88fe4d2..3fff0ce 100644
 +    let bytes = name.as_bytes();
 +    // Reject leading '-' so vmproxy's clap positional argument parser never
 +    // mistakes a custom mount basename such as "-DATA" or "--docs" for a flag,
-+    // and reserve the internal `ntfsmac-` export prefix so an ASCII volume
-+    // label such as `ntfsmac-disk9` cannot spoof another device's export alias.
++    // and reserve the internal `ntfsgo-` export prefix so an ASCII volume
++    // label such as `ntfsgo-disk9` cannot spoof another device's export alias.
 +    let safe = !bytes.starts_with(b"-")
 +        && !bytes
-+            .get(..8)
-+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"ntfsmac-"))
++            .get(..7)
++            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"ntfsgo-"))
 +        && bytes
 +            .iter()
 +            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'));
 +    if safe && name.to_str().is_some_and(ntfsmac_label_component) {
 +        return None;
 +    }
-+    ntfsmac_source_bsd_name(dev.disk().to_str()?).map(|id| format!("ntfsmac-{id}"))
++    ntfsmac_source_bsd_name(dev.disk().to_str()?).map(|id| format!("ntfsgo-{id}"))
 +}
 +
 +// Only called for a verified BSD disk alias. Never derive a directory tree
@@ -63,7 +63,7 @@ index 88fe4d2..3fff0ce 100644
 +        let disk = DevInfo::lv("/dev/disk4s2", Some(label), "/dev/vda").unwrap();
 +        assert_eq!(
 +            ntfsmac_export_alias(&disk, None).as_deref(),
-+            Some("ntfsmac-disk4s2")
++            Some("ntfsgo-disk4s2")
 +        );
 +        assert_eq!(ntfsmac_local_name(&disk).as_slice(), label.as_bytes());
 +        assert_eq!(
@@ -74,34 +74,34 @@ index 88fe4d2..3fff0ce 100644
 +        assert_eq!(ntfsmac_export_alias(&ascii, None), None);
 +        assert_eq!(
 +            ntfsmac_export_alias(&ascii, Some(OsStr::new("数据 备份"))).as_deref(),
-+            Some("ntfsmac-disk7")
++            Some("ntfsgo-disk7")
 +        );
 +        let image = DevInfo::lv("/tmp/image", Some(label), "/dev/vda").unwrap();
 +        assert_eq!(ntfsmac_export_alias(&image, None), None);
 +        for dashed in ["-DATA", "--docs"] {
 +            assert_eq!(
 +                ntfsmac_export_alias(&ascii, Some(OsStr::new(dashed))).as_deref(),
-+                Some("ntfsmac-disk7")
++                Some("ntfsgo-disk7")
 +            );
 +            let dashed_disk = DevInfo::lv("/dev/disk7", Some(dashed), "/dev/vda").unwrap();
 +            assert_eq!(
 +                ntfsmac_export_alias(&dashed_disk, None).as_deref(),
-+                Some("ntfsmac-disk7")
++                Some("ntfsgo-disk7")
 +            );
 +            assert_eq!(ntfsmac_local_name(&dashed_disk).as_slice(), dashed.as_bytes());
 +        }
-+        // Reserve the internal `ntfsmac-` export namespace (case-insensitively)
++        // Reserve the internal `ntfsgo-` export namespace (case-insensitively)
 +        // while keeping the literal volume label on macOS.
-+        for reserved in ["ntfsmac-disk9", "NTFSMAC-disk9"] {
++        for reserved in ["ntfsgo-disk9", "NTFSGO-disk9"] {
 +            let spoof = DevInfo::lv("/dev/disk4s2", Some(reserved), "/dev/vda").unwrap();
 +            assert_eq!(
 +                ntfsmac_export_alias(&spoof, None).as_deref(),
-+                Some("ntfsmac-disk4s2")
++                Some("ntfsgo-disk4s2")
 +            );
 +            assert_eq!(ntfsmac_local_name(&spoof).as_slice(), reserved.as_bytes());
 +            assert_eq!(
 +                ntfsmac_export_alias(&ascii, Some(OsStr::new(reserved))).as_deref(),
-+                Some("ntfsmac-disk7")
++                Some("ntfsgo-disk7")
 +            );
 +        }
 +        // ZWJ emoji (U+200D is Unicode Cf format, not Cc control) stays intact.
@@ -130,7 +130,7 @@ index 88fe4d2..3fff0ce 100644
 +            let disk = DevInfo::lv("/dev/disk8", Some(label), "/dev/vda").unwrap();
 +            assert_eq!(
 +                ntfsmac_export_alias(&disk, None).as_deref(),
-+                Some("ntfsmac-disk8")
++                Some("ntfsgo-disk8")
 +            );
 +            assert_eq!(ntfsmac_local_name(&disk).as_slice(), b"disk8");
 +        }
@@ -231,7 +231,7 @@ index 88fe4d2..3fff0ce 100644
              let _ = Command::new("sh")
                  .arg("-c")
                  .arg(shell_script)
-+                .arg("ntfsmac-open")
++                .arg("ntfsgo-open")
 +                .arg(mount_point.as_ref())
                  .uid(self.config.common.privilege.invoker_uid)
                  .gid(self.config.common.privilege.invoker_gid)
@@ -416,7 +416,7 @@ index 6448f37..2f26c90 100644
 +        ntfsmac_mount_command(
 +            b"soft,nosuid,nodev,nfc",
 +            b"disk7.local",
-+            b"/mnt/ntfsmac-disk7",
++            b"/mnt/ntfsgo-disk7",
 +            Path::new(path),
 +            elevate,
 +        )
@@ -426,7 +426,7 @@ index 6448f37..2f26c90 100644
 +        "nfs",
 +        "-o",
 +        "soft,nosuid,nodev,nfc",
-+        "disk7.local:/mnt/ntfsmac-disk7",
++        "disk7.local:/mnt/ntfsgo-disk7",
 +        path,
 +    ];
 +    let regular = mount(false);

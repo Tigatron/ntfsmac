@@ -2,11 +2,11 @@ import HelperShared
 import SwiftUI
 
 /// GUI-PLAN.md v1 feature 5. Every value comes from the root mount transaction's reason-coded
-/// state (`security-status.sh` via the helper, or the same lines in `ntfsmac mount` output).
+/// state (`security-status.sh` via the helper, or the same lines in `ntfsgo mount` output).
 /// `.unknown` exists so "no data" never renders as a pass; `.loading` covers only the first fetch.
 public enum SecurityIndicatorStatus: Equatable, Sendable {
     case enforced
-    /// PF row only: the user kept iCloud Private Relay, so ntfsmac deliberately loads no rules.
+    /// PF row only: the user kept iCloud Private Relay, so ntfsgo deliberately loads no rules.
     case notRequired
     case notEnforced
     case unknown

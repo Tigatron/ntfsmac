@@ -5,7 +5,7 @@ import NtfsmacGUI
 import SwiftUI
 import os.log
 
-private let lifecycleLog = Logger(subsystem: "com.khr898.ntfsmac", category: "Lifecycle")
+private let lifecycleLog = Logger(subsystem: "io.github.tigatron.ntfsgo", category: "Lifecycle")
 
 final class NtfsmacApplicationDelegate: NSObject, NSApplicationDelegate {
     private var singleInstanceGuard: SingleInstanceGuard?
@@ -34,7 +34,7 @@ final class NtfsmacApplicationDelegate: NSObject, NSApplicationDelegate {
 
 /// Menu-bar agent (LSUIElement=true in Info.plist — no Dock icon, no main window). A plain AppKit
 /// app on purpose: a SwiftUI `App` must declare a scene, and any scene (even an empty Settings
-/// one) can open a stray window. The icon and panel are ntfsmac's own (`MenuBarPanelController`);
+/// one) can open a stray window. The icon and panel are ntfsgo's own (`MenuBarPanelController`);
 /// `PopoverContentView` is the whole panel.
 @main
 enum NtfsmacMain {

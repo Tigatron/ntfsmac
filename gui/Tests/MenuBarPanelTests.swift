@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 @testable import NtfsmacGUI
 
-// The menu-bar panel is ntfsmac's own window (not MenuBarExtra), so where it sits, how big it is,
+// The menu-bar panel is ntfsgo's own window (not MenuBarExtra), so where it sits, how big it is,
 // and that every page shares one width are ours to guarantee.
 
 private let screen = CGRect(x: 0, y: 0, width: 1512, height: 944)
@@ -257,7 +257,7 @@ private struct NoSystemLoginService: LaunchAtLoginService {
         DiagnoseSummaryRow(id: "c", label: "Bridge", value: "Down", status: .unavailable, explanation: ""),
     ]
     #expect(DiagnoseSummary.copyText(rows: rows) == """
-        ntfsmac diagnostics
+        NTFSGo diagnostics
         Helper: Installed
         [warning] Alpine runtime: Needs safe reinitialization
         [unavailable] Bridge: Down

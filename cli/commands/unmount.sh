@@ -214,7 +214,7 @@ picker_reverify_mount_table() {
 }
 
 picker_ambiguity() {
-  echo 'unmount: ambiguous mount path. Use the device ID directly: ntfsmac unmount diskNsM' >&2
+  echo 'unmount: ambiguous mount path. Use the device ID directly: ntfsgo unmount diskNsM' >&2
 }
 
 cmd_unmount() {
@@ -223,12 +223,12 @@ cmd_unmount() {
   # has root privileges. Mirrors mount.sh and uninstall.sh.
   if [[ $EUID -ne 0 && "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" ]]; then
     # `-k` with a command: ignore any cached sudo timestamp and don't create one (T12c), so
-    # every privileged ntfsmac command prompts and the terminal keeps no 5-minute sudo window.
+    # every privileged ntfsgo command prompts and the terminal keeps no 5-minute sudo window.
     exec sudo -k "$0" "$@"
   fi
 
   if [[ -z "$ANYLINUXFS_BIN" ]]; then
-    echo "unmount: FATAL — anylinuxfs binary not found at any known install path (searched: $(resolve_vendor_bin_searched_prefixes)) (try reinstalling: sudo bash install.sh, or 'ntfsmac diagnose')" >&2
+    echo "unmount: FATAL — anylinuxfs binary not found at any known install path (searched: $(resolve_vendor_bin_searched_prefixes)) (try reinstalling: sudo bash install.sh, or 'ntfsgo diagnose')" >&2
     return 1
   fi
 
@@ -340,7 +340,7 @@ cmd_unmount() {
         return 1
       fi
       display_mp="$mp"
-      # Never promote an unconfirmed raw IP's `ntfsmac-<dev>` export name into a trusted
+      # Never promote an unconfirmed raw IP's `ntfsgo-<dev>` export name into a trusted
       # device identity: only `.local` hostnames or matching active status rows bind devices.
       entry_device="$source_device"
       target_id="${source_device:-$mp}"
@@ -363,7 +363,7 @@ cmd_unmount() {
           entry_status_confirmed="1"
         else
           # Active anylinuxfs sessions exist, yet this raw 172.16/12 IP mount (with or
-          # without an `ntfsmac-<dev>` export alias) is not confirmed by any active status
+          # without an `ntfsgo-<dev>` export alias) is not confirmed by any active status
           # row. Exclude it from the menu while keeping its path for collision checks.
           if [[ -z "$source_device" && "$PICKER_STATUS_HAS_ROWS" -eq 1 ]] \
             && ntfsmac_is_owned_nfs_source "$server" 0; then

@@ -6,6 +6,8 @@ private struct FakeHTTPDataLoading: HTTPDataLoading {
     let result: Result<(Data, HTTPURLResponse), Error>
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        #expect(request.url?.absoluteString == "https://api.github.com/repos/Tigatron/ntfsmac/releases/latest")
+        #expect(request.value(forHTTPHeaderField: "User-Agent") == "ntfsgo-updater")
         switch result {
         case .success(let pair):
             return (pair.0, pair.1)
@@ -23,14 +25,29 @@ private let sampleGitHubReleaseJSON = """
   "published_at": "2026-09-10T12:00:00Z",
   "assets": [
     {
-      "name": "ntfsmac-cli-v2.4.0.tar.gz",
-      "size": 55954477,
-      "browser_download_url": "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac-cli-v2.4.0.tar.gz"
+      "name": "Other.dmg",
+      "size": 12345678,
+      "browser_download_url": "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/Other.dmg"
     },
     {
-      "name": "ntfsmac-gui-v2.4.0.dmg",
+      "name": "Other.dmg.sig",
+      "size": 64,
+      "browser_download_url": "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/Other.dmg.sig"
+    },
+    {
+      "name": "NTFSGo.dmg.sig",
+      "size": 64,
+      "browser_download_url": "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg.sig"
+    },
+    {
+      "name": "ntfsgo-cli-v2.4.0.tar.gz",
+      "size": 55954477,
+      "browser_download_url": "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/ntfsgo-cli-v2.4.0.tar.gz"
+    },
+    {
+      "name": "NTFSGo.dmg",
       "size": 61496426,
-      "browser_download_url": "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac-gui-v2.4.0.dmg"
+      "browser_download_url": "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg"
     }
   ]
 }
@@ -39,7 +56,7 @@ private let sampleGitHubReleaseJSON = """
 @Test func checkReturnsReleaseUpdateInfoWhenNewerVersionExists() async throws {
     let data = sampleGitHubReleaseJSON.data(using: .utf8)!
     let response = HTTPURLResponse(
-        url: URL(string: "https://api.github.com/repos/khr898/ntfsmac/releases/latest")!,
+        url: URL(string: "https://api.github.com/repos/Tigatron/ntfsmac/releases/latest")!,
         statusCode: 200,
         httpVersion: nil,
         headerFields: nil
@@ -52,7 +69,8 @@ private let sampleGitHubReleaseJSON = """
 
     #expect(update != nil)
     #expect(update?.version == "2.4.0")
-    #expect(update?.dmgURL.absoluteString == "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac-gui-v2.4.0.dmg")
+    #expect(update?.dmgURL.absoluteString == "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg")
+    #expect(update?.signatureURL?.lastPathComponent == "NTFSGo.dmg.sig")
     #expect(update?.assetSize == 61496426)
     #expect(update?.releaseNotes.contains("Added update button") == true)
 }
@@ -60,7 +78,7 @@ private let sampleGitHubReleaseJSON = """
 @Test func checkReturnsNilWhenCurrentVersionIsUpToDate() async throws {
     let data = sampleGitHubReleaseJSON.data(using: .utf8)!
     let response = HTTPURLResponse(
-        url: URL(string: "https://api.github.com/repos/khr898/ntfsmac/releases/latest")!,
+        url: URL(string: "https://api.github.com/repos/Tigatron/ntfsmac/releases/latest")!,
         statusCode: 200,
         httpVersion: nil,
         headerFields: nil
@@ -75,6 +93,19 @@ private let sampleGitHubReleaseJSON = """
     #expect(update == nil)
 }
 
+@Test func checkReportsUnavailableReleaseBeforeFirstPublication() async throws {
+    let response = HTTPURLResponse(
+        url: URL(string: "https://api.github.com/repos/Tigatron/ntfsmac/releases/latest")!,
+        statusCode: 404,
+        httpVersion: nil,
+        headerFields: nil
+    )!
+    let service = GitHubReleaseCheckService(loader: FakeHTTPDataLoading(result: .success((Data(), response))))
+    await #expect(throws: ReleaseCheckError.badHTTPStatus(404)) {
+        _ = try await service.checkForUpdates(currentVersion: ProductVersion(release: "0.1", build: "010101"))
+    }
+}
+
 @Test func checkSurfacesErrorWhenNoDMGAssetPresent() async throws {
     let noDMGJSON = """
     {
@@ -82,16 +113,16 @@ private let sampleGitHubReleaseJSON = """
       "body": "Only CLI",
       "assets": [
         {
-          "name": "ntfsmac-cli.tar.gz",
+          "name": "ntfsgo-cli.tar.gz",
           "size": 12345,
-          "browser_download_url": "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac-cli.tar.gz"
+          "browser_download_url": "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/ntfsgo-cli.tar.gz"
         }
       ]
     }
     """
     let data = noDMGJSON.data(using: .utf8)!
     let response = HTTPURLResponse(
-        url: URL(string: "https://api.github.com/repos/khr898/ntfsmac/releases/latest")!,
+        url: URL(string: "https://api.github.com/repos/Tigatron/ntfsmac/releases/latest")!,
         statusCode: 200,
         httpVersion: nil,
         headerFields: nil
@@ -111,16 +142,16 @@ private let sampleGitHubReleaseJSON = """
       "body": "Spoofed",
       "assets": [
         {
-          "name": "ntfsmac.dmg",
+          "name": "NTFSGo.dmg",
           "size": 12345,
-          "browser_download_url": "https://malicious-site.com/ntfsmac.dmg"
+          "browser_download_url": "https://malicious-site.com/NTFSGo.dmg"
         }
       ]
     }
     """
     let data = spoofedJSON.data(using: .utf8)!
     let response = HTTPURLResponse(
-        url: URL(string: "https://api.github.com/repos/khr898/ntfsmac/releases/latest")!,
+        url: URL(string: "https://api.github.com/repos/Tigatron/ntfsmac/releases/latest")!,
         statusCode: 200,
         httpVersion: nil,
         headerFields: nil

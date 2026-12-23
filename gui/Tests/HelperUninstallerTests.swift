@@ -3,7 +3,7 @@ import Testing
 import HelperShared
 @testable import NtfsmacGUI
 
-// "Uninstall ntfsmac" flow: removeDependencies then uninstallHelper, always in that order —
+// "Uninstall NTFSGo" flow: removeDependencies then uninstallHelper, always in that order —
 // uninstallHelper makes the mach service disappear, so nothing can follow it.
 
 private final class FakeUninstallClient: HelperUninstalling {

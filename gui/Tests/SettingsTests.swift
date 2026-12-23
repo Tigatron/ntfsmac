@@ -7,7 +7,7 @@ import Testing
 // Uses an isolated UserDefaults suite per test (never the real .standard domain).
 
 private func makeIsolatedDefaults(_ testName: String) -> UserDefaults {
-    let suiteName = "com.khr898.ntfsmac.tests.\(testName).\(UUID().uuidString)"
+    let suiteName = "io.github.tigatron.ntfsgo.tests.\(testName).\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName)!
     defaults.removePersistentDomain(forName: suiteName)
     return defaults
@@ -92,19 +92,19 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
 @MainActor
 @Test func retiredProxyPreferencesAreClearedOnLaunch() {
     let defaults = makeIsolatedDefaults(#function)
-    defaults.set("Custom", forKey: "com.khr898.ntfsmac.settings.proxyMode")
-    defaults.set("http://127.0.0.1:7890", forKey: "com.khr898.ntfsmac.settings.customProxyURL")
+    defaults.set("Custom", forKey: "io.github.tigatron.ntfsgo.settings.proxyMode")
+    defaults.set("http://127.0.0.1:7890", forKey: "io.github.tigatron.ntfsgo.settings.customProxyURL")
 
     _ = Settings(defaults: defaults, loginService: LegacyLoginService())
 
-    #expect(defaults.object(forKey: "com.khr898.ntfsmac.settings.proxyMode") == nil)
-    #expect(defaults.object(forKey: "com.khr898.ntfsmac.settings.customProxyURL") == nil)
+    #expect(defaults.object(forKey: "io.github.tigatron.ntfsgo.settings.proxyMode") == nil)
+    #expect(defaults.object(forKey: "io.github.tigatron.ntfsgo.settings.customProxyURL") == nil)
 }
 
 @MainActor
 @Test func legacyServicesKeepTheOriginalDefaultsBackedBehavior() async {
     let defaults = makeIsolatedDefaults(#function)
-    defaults.set(true, forKey: "com.khr898.ntfsmac.settings.launchAtLogin")
+    defaults.set(true, forKey: "io.github.tigatron.ntfsgo.settings.launchAtLogin")
     let service = LegacyLoginService()
     let settings = Settings(defaults: defaults, loginService: service)
 
@@ -116,18 +116,18 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
 
     #expect(!settings.launchAtLogin)
     #expect(service.requestedValues == [false])
-    #expect(!defaults.bool(forKey: "com.khr898.ntfsmac.settings.launchAtLogin"))
+    #expect(!defaults.bool(forKey: "io.github.tigatron.ntfsgo.settings.launchAtLogin"))
 }
 
 @MainActor
 @Test func serviceManagementStatusOverridesAStalePersistedValue() {
     let defaults = makeIsolatedDefaults(#function)
-    defaults.set(true, forKey: "com.khr898.ntfsmac.settings.launchAtLogin")
+    defaults.set(true, forKey: "io.github.tigatron.ntfsgo.settings.launchAtLogin")
 
     let settings = Settings(defaults: defaults, loginService: FakeLoginService(status: .disabled))
 
     #expect(!settings.launchAtLogin)
-    #expect(!defaults.bool(forKey: "com.khr898.ntfsmac.settings.launchAtLogin"))
+    #expect(!defaults.bool(forKey: "io.github.tigatron.ntfsgo.settings.launchAtLogin"))
 }
 
 @MainActor
@@ -142,7 +142,7 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
     #expect(settings.launchAtLogin)
     #expect(service.status == .enabled)
     #expect(service.requestedValues == [true])
-    #expect(defaults.bool(forKey: "com.khr898.ntfsmac.settings.launchAtLogin"))
+    #expect(defaults.bool(forKey: "io.github.tigatron.ntfsgo.settings.launchAtLogin"))
 }
 
 @MainActor
@@ -155,7 +155,7 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
 
     #expect(!settings.launchAtLogin)
     #expect(settings.launchAtLoginMessage?.contains("registration denied") == true)
-    #expect(!defaults.bool(forKey: "com.khr898.ntfsmac.settings.launchAtLogin"))
+    #expect(!defaults.bool(forKey: "io.github.tigatron.ntfsgo.settings.launchAtLogin"))
 }
 
 @MainActor
@@ -196,7 +196,7 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
     settings.refreshLaunchAtLoginStatus()
 
     #expect(settings.launchAtLogin)
-    #expect(defaults.bool(forKey: "com.khr898.ntfsmac.settings.launchAtLogin"))
+    #expect(defaults.bool(forKey: "io.github.tigatron.ntfsgo.settings.launchAtLogin"))
 }
 
 @MainActor
@@ -207,7 +207,7 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
     #expect(!settings.preservePrivateRelay)
     settings.preservePrivateRelay = true
     #expect(settings.preservePrivateRelay)
-    #expect(defaults.bool(forKey: "com.khr898.ntfsmac.settings.preservePrivateRelay"))
+    #expect(defaults.bool(forKey: "io.github.tigatron.ntfsgo.settings.preservePrivateRelay"))
 
     let reloaded = Settings(defaults: defaults, loginService: FakeLoginService())
     #expect(reloaded.preservePrivateRelay)

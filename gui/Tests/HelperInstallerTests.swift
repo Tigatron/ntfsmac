@@ -142,7 +142,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
     // `.installed` — proves the skip path is taken, not just that both paths happen to converge.
     let service = FakeInstallService(alreadyInstalled: true, outcome: .failed("bless() should not have been called"))
     let staleDetector = FakeStaleDetector(versionResult: .success(testExpectedVersion))
-    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
 
@@ -157,7 +157,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
     // `uninstallHelper`, then bless a fresh one — same one-auth-prompt path a first install takes.
     let service = CountingInstallService(alreadyInstalled: true, outcome: .installed)
     let staleDetector = FakeStaleDetector(versionResult: .success("old-build-hash"))
-    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
 
@@ -172,7 +172,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
     // reads as stale exactly like a mismatched hash, not as "installed" by default.
     let service = CountingInstallService(alreadyInstalled: true, outcome: .installed)
     let staleDetector = FakeStaleDetector(versionResult: .failure(HelperClientError.proxyUnavailable))
-    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
 
@@ -194,7 +194,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
     let installer = HelperInstaller(
         service: service,
         staleDetector: staleDetector,
-        label: "com.khr898.ntfsmac.helper",
+        label: "io.github.tigatron.ntfsgo.helper",
         expectedVersion: testExpectedVersion,
         staleCheckTimeoutNanoseconds: 50_000_000
     )
@@ -210,7 +210,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @Test func installStripsQuarantineBeforeEveryBlessAttempt() async {
     let service = FakeInstallService(alreadyInstalled: false, outcome: .installed)
     let stripper = FakeQuarantineStripper()
-    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), quarantineStripper: stripper, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), quarantineStripper: stripper, label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.install()
     #expect(stripper.callCount == 1)
@@ -225,7 +225,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func installIfNeededBlessesWhenNotInstalled() async {
     let service = FakeInstallService(alreadyInstalled: false, outcome: .installed)
-    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
 
@@ -235,7 +235,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func installSurfacesDenialAsPlainLanguageState() async {
     let service = FakeInstallService(alreadyInstalled: false, outcome: .denied("Authorization was cancelled."))
-    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.install()
 
@@ -245,7 +245,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func installSurfacesFailureAsPlainLanguageState() async {
     let service = FakeInstallService(alreadyInstalled: false, outcome: .failed("SMJobBless failed for an unknown reason."))
-    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.install()
 
@@ -258,7 +258,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
     // there's no separate reinstall method; calling install() again after a denial is that
     // reuse, and it must be able to recover to .installed.
     let service = FakeInstallService(alreadyInstalled: false, outcome: .installed)
-    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.install()
     #expect(installer.state == .installed)
@@ -273,7 +273,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
     // `.task { installIfNeeded() }`. A prior denial/failure must not cause a second `bless()`
     // call (and thus a second OS auth prompt) — only the explicit "Retry" button may do that.
     let service = CountingInstallService(alreadyInstalled: false, outcome: .denied("Authorization was denied — an administrator password is required."))
-    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
     #expect(installer.state == .denied("Authorization was denied — an administrator password is required."))
@@ -286,7 +286,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func installIfNeededDoesNotReattemptBlessAfterFailure() async {
     let service = CountingInstallService(alreadyInstalled: false, outcome: .failed("SMJobBless failed for an unknown reason."))
-    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
     #expect(service.blessCallCount == 1)
@@ -298,7 +298,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func secondInstallWhileFirstInFlightIsRejected() async {
     let blocking = BlockingInstallService()
-    let installer = HelperInstaller(service: blocking, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
+    let installer = HelperInstaller(service: blocking, staleDetector: FakeStaleDetector(), label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion)
 
     let firstTask = Task { await installer.install() }
     // bless() runs on a real background thread (DispatchQueue.global), not MainActor-serialized
@@ -383,7 +383,7 @@ private final class BlessCallTracker: @unchecked Sendable {
         verificationMaxAttempts: 1,
         setupApproval: SetupApprovalCarryOver(free: { _ in }, scheduleExpiry: false)
     )
-    let outcome = service.bless(label: "com.khr898.ntfsmac.helper")
+    let outcome = service.bless(label: "io.github.tigatron.ntfsgo.helper")
     guard case .failed(let message) = outcome else {
         Issue.record("Expected .failed outcome when launchd does not register the service, got \(outcome)")
         return
@@ -403,7 +403,7 @@ private final class BlessCallTracker: @unchecked Sendable {
         verificationMaxAttempts: 1,
         setupApproval: SetupApprovalCarryOver(free: { _ in }, scheduleExpiry: false)
     )
-    let outcome = service.bless(label: "com.khr898.ntfsmac.helper")
+    let outcome = service.bless(label: "io.github.tigatron.ntfsgo.helper")
     #expect(outcome == .installed)
 }
 
@@ -422,7 +422,7 @@ private final class BlessCallTracker: @unchecked Sendable {
         verificationMaxAttempts: 1,
         setupApproval: SetupApprovalCarryOver(free: { _ in }, scheduleExpiry: false)
     )
-    let outcome = service.bless(label: "com.khr898.ntfsmac.helper")
+    let outcome = service.bless(label: "io.github.tigatron.ntfsgo.helper")
     guard case .failed = outcome else {
         Issue.record("Expected .failed outcome when authorization reference is nil, got \(outcome)")
         return
@@ -451,7 +451,7 @@ private final class BlessCallTracker: @unchecked Sendable {
         setupApproval: setupApproval
     )
 
-    let outcome = service.bless(label: "com.khr898.ntfsmac.helper")
+    let outcome = service.bless(label: "io.github.tigatron.ntfsgo.helper")
     #expect(outcome == .installed)
     #expect(tracker.receivedAuth == AuthorizationRef(bitPattern: 0xDEADBEEF)!)
     #expect(tracker.wasBlessCalledWhileAlive == true)
@@ -472,7 +472,7 @@ private final class BlessCallTracker: @unchecked Sendable {
     let service = CountingInstallService(alreadyInstalled: true, outcome: .installed)
     let staleDetector = FakeStaleDetector(versionResult: .failure(HelperClientError.proxyUnavailable))
     staleDetector.staleHelperSurvivesReinstall = true
-    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000)
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000)
 
     await installer.installIfNeeded()
     #expect(installer.state == .failed(HelperInstaller.olderHelperKeptMessage))
@@ -487,7 +487,7 @@ private final class BlessCallTracker: @unchecked Sendable {
     let service = CountingInstallService(alreadyInstalled: false, outcome: .installed)
     let staleDetector = FakeStaleDetector(versionResult: .success("old-build-hash"))
     staleDetector.staleHelperSurvivesReinstall = true
-    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000)
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000)
 
     await installer.installIfNeeded()
 
@@ -503,7 +503,7 @@ private final class BlessCallTracker: @unchecked Sendable {
     let service = CountingInstallService(alreadyInstalled: true, outcome: .installed)
     let staleDetector = FakeStaleDetector()
     staleDetector.hangsOnVersion = true
-    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000, installedHelperMatchesApp: { true })
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000, installedHelperMatchesApp: { true })
 
     await installer.installIfNeeded()
 
@@ -516,7 +516,7 @@ private final class BlessCallTracker: @unchecked Sendable {
 @Test func anInstalledHelperThatDiffersFromTheAppsCopyIsReplaced() async {
     let service = CountingInstallService(alreadyInstalled: true, outcome: .installed)
     let staleDetector = FakeStaleDetector(versionResult: .success(testExpectedVersion))
-    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000, installedHelperMatchesApp: { false })
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "io.github.tigatron.ntfsgo.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000, installedHelperMatchesApp: { false })
 
     await installer.installIfNeeded()
 

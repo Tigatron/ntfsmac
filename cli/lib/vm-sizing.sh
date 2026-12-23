@@ -1,14 +1,14 @@
 #!/bin/bash
-# cli/lib/vm-sizing.sh — ntfsmac's default microVM size (next_ver T17, maintainer decision D4).
+# cli/lib/vm-sizing.sh — ntfsgo's default microVM size (next_ver T17, maintainer decision D4).
 #
 # anylinuxfs has no per-mount vCPU/RAM flag: the only lever is the user's persistent
 # `[krun] num_vcpus` / `ram_size_mib` in the product's config.toml (its profile folder, see
 # runtime-alpine.sh), set with `anylinuxfs config`.
-# ntfsmac applies its default without ever overriding a value the user chose:
-#   - key absent              → it already means the upstream default; written only when ntfsmac's
+# ntfsgo applies its default without ever overriding a value the user chose:
+#   - key absent              → it already means the upstream default; written only when ntfsgo's
 #                               default differs from upstream's
-#   - key equals what ntfsmac  → ntfsmac owns it (recorded in <profile>/ntfsmac-vm-sizing) and
-#     wrote last                 may move it to a new ntfsmac default
+#   - key equals what ntfsgo  → ntfsgo owns it (recorded in <profile>/ntfsgo-vm-sizing) and
+#     wrote last                 may move it to a new ntfsgo default
 #   - anything else           → the user's value; left alone
 # LUKS/BitLocker mounts are raised to anylinuxfs's own 2560 MiB floor upstream; not handled here.
 
@@ -59,9 +59,9 @@ vm_sizing_describe() {
 # write in the user's home happens as that user. Refuses symlinks; the marker is replaced atomically.
 _vm_sizing_user_step() {
   local dir="$1" anylinuxfs="$2" want_vcpus="$3" want_ram="$4" up_vcpus="$5" up_ram="$6"
-  local config="$dir/config.toml" marker="$dir/ntfsmac-vm-sizing"
+  local config="$dir/config.toml" marker="$dir/ntfsgo-vm-sizing"
   if [[ -L "$dir" || -L "$config" || -L "$marker" ]]; then
-    echo "mount: not adjusting VM size — a symlink is in the ntfsmac settings folder" >&2
+    echo "mount: not adjusting VM size — a symlink is in the ntfsgo settings folder" >&2
     return 1
   fi
 
@@ -90,7 +90,7 @@ _vm_sizing_user_step() {
 
   NTFSMAC_PROFILE_DIR="$dir" "$anylinuxfs" config "${args[@]}" >/dev/null || return 1
   local tmp
-  tmp="$(mktemp "$dir/ntfsmac-vm-sizing.XXXXXX")" || return 1
+  tmp="$(mktemp "$dir/ntfsgo-vm-sizing.XXXXXX")" || return 1
   {
     if [[ -n "$new_own_vcpus" ]]; then printf 'num_vcpus=%s\n' "$new_own_vcpus"; fi
     if [[ -n "$new_own_ram" ]]; then printf 'ram_size_mib=%s\n' "$new_own_ram"; fi

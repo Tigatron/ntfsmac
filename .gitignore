@@ -19,6 +19,7 @@ target/
 Cargo.lock.bak
 
 # Go
+/ntfsgo
 /build/.cache/
 
 # Swift

@@ -2,7 +2,7 @@
 # build/guest-source.sh — the GPL source bundle for the shipped guest (T16c decision D-S1).
 #
 # The guest archive redistributes Alpine packages (GPL: bash, ntfs-3g, util-linux, cryptsetup,
-# nfs-utils, ...), so every release attaches ntfsmac-guest-source-<ver>.tar next to the binaries
+# nfs-utils, ...), so every release attaches ntfsgo-guest-source.tar next to the binaries
 # (GPLv2 §3(a); no written offer). For each package origin in build/guest-manifest.txt it bundles:
 #   aports/<repo>/<origin>/  Alpine's build recipe (APKBUILD + patches) for exactly that version
 #   distfiles/<file>         every remote source the recipe lists, from Alpine's distfiles mirror
@@ -63,7 +63,7 @@ main() {
     branch="v$(cut -d. -f1-2 <<< "$tag")"
   fi
   [[ "$branch" =~ ^v[0-9]+\.[0-9]+$ ]] || stop "invalid Alpine branch: $branch"
-  [[ -n "$out" ]] || out="$REPO_ROOT/vendor/guest/ntfsmac-guest-source.tar"
+  [[ -n "$out" ]] || out="$REPO_ROOT/vendor/guest/ntfsgo-guest-source.tar"
 
   # Global, not local: the EXIT trap runs after main returns.
   GUEST_SOURCE_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/guest-source.XXXXXX")"
@@ -112,7 +112,7 @@ main() {
   done < "$manifest"
 
   {
-    echo "ntfsmac guest source bundle"
+    echo "ntfsgo guest source bundle"
     echo "aports: $APORTS_URL"
     echo "aports commit: $commit"
     echo "distfiles mirror: $DISTFILES_URL/$branch"

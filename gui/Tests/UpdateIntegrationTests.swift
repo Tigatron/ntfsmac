@@ -74,9 +74,16 @@ struct UpdateIntegrationTests {
             }
         }
 
-        // 1. Check with a simulated older version (e.g. 0.1 / build 010101)
-        guard let updateForOlder = try await checkWithTolerance(version: ProductVersion(release: "0.1", build: "010101")) else {
-            // Skipped due to rate-limiting or offline environment
+        // GitHub returns 404 for /releases/latest before the fork publishes its first release.
+        // Only tolerate it on the initial probe. A release disappearing mid-check is an error.
+        let updateForOlder: ReleaseUpdateInfo?
+        do {
+            guard let result = try await checkWithTolerance(version: ProductVersion(release: "0.1", build: "010101")) else {
+                return
+            }
+            updateForOlder = result
+        } catch ReleaseCheckError.badHTTPStatus(404) {
+            print("GitHub returned 404 for Tigatron/ntfsmac/releases/latest. No public release to compare.")
             return
         }
 
@@ -105,20 +112,20 @@ struct UpdateIntegrationTests {
 
     @Test func realDMGExtractionAndIntegrityValidation() async throws {
         let sourceDMG = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("dist/ntfsmac.dmg")
+            .appendingPathComponent("dist/NTFSGo.dmg")
 
         guard FileManager.default.fileExists(atPath: sourceDMG.path) else {
-            // Skip in environments where dist/ntfsmac.dmg hasn't been built beforehand (e.g. CI swift-build)
+            // Skip in environments where dist/NTFSGo.dmg hasn't been built beforehand (e.g. CI swift-build)
             return
         }
 
         // Copy DMG to a temporary location because extractAndValidate cleans up the input dmgURL
         let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ntfsmac-int-test-\(UUID().uuidString)")
+            .appendingPathComponent("ntfsgo-int-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let testDMG = tempDir.appendingPathComponent("ntfsmac.dmg")
+        let testDMG = tempDir.appendingPathComponent("NTFSGo.dmg")
         try FileManager.default.copyItem(at: sourceDMG, to: testDMG)
 
         // Generate test Ed25519 keypair and sign testDMG
@@ -138,10 +145,10 @@ struct UpdateIntegrationTests {
         let infoPlist = stagedApp.appendingPathComponent("Contents/Info.plist")
         #expect(fm.fileExists(atPath: infoPlist.path))
 
-        let guiBin = stagedApp.appendingPathComponent("Contents/MacOS/ntfsmac-gui")
+        let guiBin = stagedApp.appendingPathComponent("Contents/MacOS/ntfsgo-gui")
         #expect(fm.isExecutableFile(atPath: guiBin.path))
 
-        let helperBin = stagedApp.appendingPathComponent("Contents/Library/LaunchServices/com.khr898.ntfsmac.helper")
+        let helperBin = stagedApp.appendingPathComponent("Contents/Library/LaunchServices/io.github.tigatron.ntfsgo.helper")
         #expect(fm.isExecutableFile(atPath: helperBin.path))
 
         let installSh = stagedApp.appendingPathComponent("Contents/Resources/cli-src/install.sh")
@@ -186,7 +193,7 @@ struct UpdateIntegrationTests {
 
     @Test func relaunchGeneratesValidSwapScriptWhenUnmounted() throws {
         let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ntfsmac-relaunch-test-\(UUID().uuidString)")
+            .appendingPathComponent("ntfsgo-relaunch-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
@@ -194,7 +201,7 @@ struct UpdateIntegrationTests {
         let stagedApp = tempDir.appendingPathComponent("staged.app")
         let stagedBinDir = stagedApp.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: stagedBinDir, withIntermediateDirectories: true)
-        let stagedBin = stagedBinDir.appendingPathComponent("ntfsmac-gui")
+        let stagedBin = stagedBinDir.appendingPathComponent("ntfsgo-gui")
         try "binary".write(to: stagedBin, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stagedBin.path)
 

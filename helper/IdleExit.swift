@@ -7,7 +7,7 @@ import Foundation
 /// it. "Idle" means no open XPC connection and no privileged command running, continuously for
 /// `idleSeconds`. Mounted drives don't need the helper — the VM lives in the `anylinuxfs` process.
 public final class HelperIdleTracker: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.khr898.ntfsmac.helper.idle")
+    private let queue = DispatchQueue(label: "io.github.tigatron.ntfsgo.helper.idle")
     private let idleSeconds: TimeInterval
     private let onIdle: @Sendable () -> Void
     private var connections = 0

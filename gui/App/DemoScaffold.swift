@@ -9,7 +9,7 @@ import NtfsmacGUI
 /// (not stripped before commit) so the next screen audit doesn't have to be re-derived from
 /// scratch — see UITest.md.
 ///
-/// `NTFSMAC_UI_DEMO=clean|dirty|error dist/ntfsmac.app/Contents/MacOS/ntfsmac-gui`
+/// `NTFSMAC_UI_DEMO=clean|dirty|error dist/NTFSGo.app/Contents/MacOS/ntfsgo-gui`
 @MainActor
 enum DemoScaffold {
     static func mountController(mode: String, appState: AppState) -> MountController {

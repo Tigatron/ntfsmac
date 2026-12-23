@@ -6,12 +6,12 @@
 # implementations, kept in sync deliberately since bash and Swift can't share source.
 #
 # Scope: NTFS (ntfs/BitLocker) + ext2/3/4. exFAT is excluded — macOS reads/writes exFAT
-# natively, so ntfsmac should not surface it. anylinuxfs list returns ALL Linux FS types
+# natively, so ntfsgo should not surface it. anylinuxfs list returns ALL Linux FS types
 # (btrfs/xfs/zfs/LUKS/LVM/...), so we filter client-side to NTFSMAC_ALLOWED_FS_TYPES. Keep
 # this array and DriveListParser's allowedFsTypes in sync (same comment in DriveScanner.swift).
 set -u
 
-# Filesystems ntfsmac mounts: NTFS + BitLocker + ext2/3/4 (kernel auto-detect, no --fs-driver).
+# Filesystems ntfsgo mounts: NTFS + BitLocker + ext2/3/4 (kernel auto-detect, no --fs-driver).
 # The real anylinuxfs TYPE column is NOT always a single blkid fstype token: for NTFS, blkid's
 # fs_type can be empty, so darwin::augment_line falls back to the raw partition type name:
 # "Microsoft Basic Data" on GPT and "Windows_NTFS" on MBR. The parser captures the whole
@@ -53,7 +53,7 @@ load_runtime_alpine_contract_for_list() {
 }
 
 # use_product_dirs_for_anylinuxfs — points every anylinuxfs started afterwards at this product's
-# own profile and log folders (runtime-alpine.sh, T16c/D8) instead of ~/.anylinuxfs. Fails when
+# shared profile and log folders (runtime-alpine.sh) instead of ~/.anylinuxfs. Fails when
 # the folders can't be set up, so anylinuxfs never falls back to the shared legacy location.
 use_product_dirs_for_anylinuxfs() {
   load_runtime_alpine_contract_for_list || return 1
@@ -79,7 +79,7 @@ use_product_dirs_for_anylinuxfs() {
 # check the exit status, don't just look at whether any lines came back.
 list_mountable_drives() {
   if [[ -z "$ANYLINUXFS_BIN" ]]; then
-    echo "mount: FATAL — anylinuxfs binary not found at any known install path (try reinstalling: sudo bash install.sh, or 'ntfsmac diagnose')" >&2
+    echo "mount: FATAL — anylinuxfs binary not found at any known install path (try reinstalling: sudo bash install.sh, or 'ntfsgo diagnose')" >&2
     return 1
   fi
 
@@ -168,7 +168,7 @@ list_mountable_drives() {
       label="${label#"${label%%[![:space:]]*}"}"
       label="${label%"${label##*[![:space:]]}"}"
       # Client-side allow-set filter (header comment): anylinuxfs list returns every Linux FS
-      # type; only NTFS-family + ext2/3/4 are in ntfsmac's mount scope. Skip the rest.
+      # type; only NTFS-family + ext2/3/4 are in ntfsgo's mount scope. Skip the rest.
       local allowed=0 t
       for t in "${NTFSMAC_ALLOWED_FS_TYPES[@]}"; do [[ "$fstype" == "$t" ]] && allowed=1 && break; done
       [[ "$allowed" -eq 0 ]] && continue
@@ -219,7 +219,7 @@ fs_type_for_device() {
 }
 
 # list_active_nfs_mounts — prints one tab-separated "mount_point<TAB>server_export" line per
-# currently mounted ntfsmac NFS export, parsed from the host's own mount table (the same
+# currently mounted ntfsgo NFS export, parsed from the host's own mount table (the same
 # check docs/dev/TESTING.md itself uses: `mount | grep nfs`) rather than anylinuxfs's own text output,
 # since this needs to work from unmount.sh with no other context. Its --with-raw
 # mode adds the original path as a third field for disambiguation before selection.

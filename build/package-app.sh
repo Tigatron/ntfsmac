@@ -1,5 +1,5 @@
 #!/bin/bash
-# build/package-app.sh — assembles dist/ntfsmac.app (Phase 3 exit criterion, PLAN.md §4:
+# build/package-app.sh — assembles dist/NTFSGo.app (Phase 3 exit criterion, PLAN.md §4:
 # "ships as an ad-hoc-signed DMG that runs on a fresh M-series machine").
 #
 # Release-builds the gui + helper SPM executables, lays them into a real .app bundle
@@ -13,7 +13,7 @@
 # decision, supersedes this script's prior "CLI installed separately via install.sh/tap"
 # note: `HelperService.stageCLI` now runs this same bundled install.sh, already root, right
 # after a successful `SMJobBless`, so a GUI-only install is fully self-sufficient with no
-# separate Terminal step. `--no-path-link` (install.sh) keeps `ntfsmac` off the user's
+# separate Terminal step. `--no-path-link` (install.sh) keeps `ntfsgo` off the user's
 # Terminal PATH for this path — CLI stays reachable only via the privileged helper the GUI
 # already drives, never a bare shell command, per explicit instruction.
 set -uo pipefail
@@ -23,10 +23,10 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 
 RELEASE_DIR="${NTFSMAC_SWIFT_RELEASE_DIR:-$REPO_ROOT/.build/release}"
 OUT_DIR="${NTFSMAC_APP_OUT_DIR:-$REPO_ROOT/dist}"
-APP="$OUT_DIR/ntfsmac.app"
+APP="$OUT_DIR/NTFSGo.app"
 
-GUI_BIN_NAME="ntfsmac-gui"
-HELPER_BIN_NAME="ntfsmac-helper"
+GUI_BIN_NAME="ntfsgo-gui"
+HELPER_BIN_NAME="ntfsgo-helper"
 
 plist_get() {
   /usr/libexec/PlistBuddy -c "Print :$2" "$1"
@@ -238,6 +238,11 @@ SWIFT
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Library/LaunchServices"
 
+  if ! cp "$REPO_ROOT/LICENSE" "$REPO_ROOT/THIRD_PARTY_LICENSES.md" "$APP/Contents/Resources/" ||
+     ! cp "$REPO_ROOT/vendor/src/anylinuxfs/LICENSE" "$APP/Contents/Resources/anylinuxfs-LICENSE"; then
+    echo "package-app: HARD-STOP — failed to include license notices" >&2
+    exit 1
+  fi
   if ! cp "$gui_bin" "$APP/Contents/MacOS/$GUI_BIN_NAME"; then
     echo "package-app: HARD-STOP — failed to copy $gui_bin" >&2
     exit 1
@@ -293,7 +298,7 @@ SWIFT
   # at this point (no meaningful identifier to set), and the outer-bundle sign below fully
   # re-signs it anyway once Contents/Info.plist is in place.
   echo "package-app: ad-hoc signing outer bundle"
-  if ! codesign -s - --force -r='designated => identifier "com.khr898.ntfsmac"' "$APP" 2>&1; then
+  if ! codesign -s - --force -r='designated => identifier "io.github.tigatron.ntfsgo"' "$APP" 2>&1; then
     echo "package-app: HARD-STOP — failed to sign $APP" >&2
     exit 1
   fi

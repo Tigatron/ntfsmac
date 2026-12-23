@@ -284,7 +284,7 @@ private struct FakeReadOnlyChecker: MountReadOnlyChecking {
     let rawError = HelperClientError.helper("Couldn't communicate with a helper application.")
     let description = MountController.describe(rawError)
     #expect(description.contains("System Settings"))
-    #expect(description.contains("ntfsmac diagnose"))
+    #expect(description.contains("ntfsgo diagnose"))
 }
 
 // A wrong key keeps the unlock card open with one short line, ready to retry: never the

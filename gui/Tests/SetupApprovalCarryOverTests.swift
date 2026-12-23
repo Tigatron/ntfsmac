@@ -88,7 +88,7 @@ nonisolated(unsafe) private let olderRef = AuthorizationRef(bitPattern: 0xB0B)!
         setupApproval: carry
     )
 
-    #expect(service.bless(label: "com.khr898.ntfsmac.helper") == .installed)
+    #expect(service.bless(label: "io.github.tigatron.ntfsgo.helper") == .installed)
     #expect(log.freed.isEmpty)
     #expect(carry.take(for: [.install]) == installRef)
 }
@@ -107,7 +107,7 @@ nonisolated(unsafe) private let olderRef = AuthorizationRef(bitPattern: 0xB0B)!
         setupApproval: carry
     )
 
-    #expect(service.bless(label: "com.khr898.ntfsmac.helper") != .installed)
+    #expect(service.bless(label: "io.github.tigatron.ntfsgo.helper") != .installed)
     #expect(log.freed == [installRef])
     #expect(carry.take(for: [.install]) == nil)
 }

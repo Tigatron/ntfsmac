@@ -11,7 +11,7 @@ session=disk2s1
 endpoint=172.27.1.2
 subnet=172.27.1.0/30
 interface=bridge100
-anchor=com.apple/ntfsmac-disk2s1
+anchor=com.apple/ntfsgo-disk2s1
 pf_token=A1B2C3D4
 route_owned=0
 private_link=enforced
@@ -29,10 +29,10 @@ STATE
   export NTFSMAC_LIVE_SECURITY_STATE_DIR="$STATE_DIR"
   export NTFSMAC_LIVE_SECURITY_STATUS_OUTPUT="/dev/disk2s1 on /Volumes/Private (ntfs-3g, soft) VM[cpus: 2, ram: 1024 MiB]"
   export NTFSMAC_LIVE_SECURITY_ROOT_RULES_OUTPUT='anchor "com.apple/*" all'
-  export NTFSMAC_LIVE_SECURITY_REFERENCES_OUTPUT='A1B2C3D4 ntfsmac-helper'
-  export NTFSMAC_LIVE_SECURITY_ANCHOR_RULES_OUTPUT='pass out quick label ntfsmac-disk2s1-nfs
-block drop quick label ntfsmac-disk2s1-egress-block
-block drop quick label ntfsmac-disk2s1-ingress-block'
+  export NTFSMAC_LIVE_SECURITY_REFERENCES_OUTPUT='A1B2C3D4 ntfsgo-helper'
+  export NTFSMAC_LIVE_SECURITY_ANCHOR_RULES_OUTPUT='pass out quick label ntfsgo-disk2s1-nfs
+block drop quick label ntfsgo-disk2s1-egress-block
+block drop quick label ntfsgo-disk2s1-ingress-block'
   export NTFSMAC_LIVE_SECURITY_ROUTE_INTERFACE_OVERRIDE='bridge100'
 }
 
@@ -71,8 +71,8 @@ block drop quick label ntfsmac-disk2s1-ingress-block'
 }
 
 @test "an incomplete child anchor cannot pass the live gate" {
-  export NTFSMAC_LIVE_SECURITY_ANCHOR_RULES_OUTPUT='pass out quick label ntfsmac-disk2s1-nfs
-block drop quick label ntfsmac-disk2s1-egress-block'
+  export NTFSMAC_LIVE_SECURITY_ANCHOR_RULES_OUTPUT='pass out quick label ntfsgo-disk2s1-nfs
+block drop quick label ntfsgo-disk2s1-egress-block'
   run "$SCRIPT"
   [ "$status" -ne 0 ]
   [[ "$output" == *"ingress block policy is not measurably loaded"* ]]

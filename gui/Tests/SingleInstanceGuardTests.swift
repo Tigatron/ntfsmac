@@ -4,7 +4,7 @@ import Testing
 
 private func makeGuardTestDirectory(_ testName: String) throws -> URL {
     let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("ntfsmac-instance-tests-\(testName)-\(UUID().uuidString)")
+        .appendingPathComponent("ntfsgo-instance-tests-\(testName)-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory
 }
@@ -68,5 +68,5 @@ private func makeGuardTestDirectory(_ testName: String) throws -> URL {
     let url = SingleInstanceGuard.defaultLockFileURL()
 
     #expect(url.lastPathComponent == "gui-instance.lock")
-    #expect(url.deletingLastPathComponent().lastPathComponent == "ntfsmac")
+    #expect(url.deletingLastPathComponent().lastPathComponent == "ntfsgo")
 }

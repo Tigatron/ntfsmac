@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# setup.sh — one-command bootstrap for ntfsmac dev/build environment.
+# setup.sh — one-command bootstrap for ntfsgo dev/build environment.
 # Apple Silicon (arm64) macOS only. Wires up the real build/dev steps already in this
 # repo: build/preflight.sh (toolchain check) -> submodule init -> build/build-all.sh
 # (vendored binaries) -> install.sh (CLI install). GUI build and tests are left as
@@ -9,7 +9,7 @@ set -euo pipefail
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 cd "$REPO_ROOT"
 
-echo "=== ntfsmac setup ==="
+echo "=== ntfsgo setup ==="
 
 echo ""
 echo "--- Checking toolchain (build/preflight.sh) ---"
@@ -30,7 +30,7 @@ echo "=== Setup complete! ==="
 echo ""
 echo "Next steps:"
 echo "  1. Install the CLI:      ./install.sh"
-echo "  2. Try it:               ntfsmac diagnose"
+echo "  2. Try it:               ntfsgo diagnose"
 echo "  3. Build the GUI (opt.): swift build            (or open Package.swift in Xcode)"
 echo "  4. Run tests (opt.):     brew install bats-core && ./tests/run-all.sh"
 echo "  5. Using Claude Code?    CLAUDE.md has full architecture + non-negotiables."

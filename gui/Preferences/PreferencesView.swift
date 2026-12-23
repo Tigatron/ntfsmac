@@ -150,7 +150,7 @@ public struct PreferencesView: View {
                         Text(productVersion.settingsText)
                             .font(.system(size: 9, weight: .regular))
                             .foregroundStyle(.secondary.opacity(0.72))
-                            .accessibilityLabel("ntfsmac \(productVersion.settingsText)")
+                            .accessibilityLabel("NTFSGo \(productVersion.settingsText)")
                     }
                     HStack {
                         Button {
@@ -225,7 +225,7 @@ public struct PreferencesView: View {
                 updateControl
             }
 
-            row("Uninstall ntfsmac", uninstallSubtitle) {
+            row("Uninstall NTFSGo", uninstallSubtitle) {
                 HStack(spacing: 6) {
                     if uninstaller.state == .removingDependencies || uninstaller.state == .removingHelper {
                         ProgressView().controlSize(.small)
@@ -254,20 +254,20 @@ public struct PreferencesView: View {
     private var uninstallSubtitle: String {
         switch uninstaller.state {
         case .idle:
-            return "Remove the CLI, dependencies, and this helper — no leftovers"
+            return "Remove the app runtime, helper and shared data"
         case .removingDependencies:
-            return "Removing CLI and dependencies…"
+            return "Removing the app runtime and shared data…"
         case .removingHelper:
             return "Removing privileged helper…"
         case .done:
-            return "Uninstalled. Safe to drag ntfsmac.app to the Trash."
+            return "Uninstalled. Safe to drag NTFSGo.app to the Trash."
         case .failed(let message):
             return "Failed: \(message)"
         }
     }
 
     private var launchAtLoginSubtitle: String {
-        settings.launchAtLoginMessage ?? "Start ntfsmac automatically on login"
+        settings.launchAtLoginMessage ?? "Start NTFSGo automatically on login"
     }
 
     private var updateTitle: String {
@@ -284,7 +284,7 @@ public struct PreferencesView: View {
     private var updateSubtitle: String {
         switch updater.state {
         case .idle:
-            return "ntfsmac \(productVersion.settingsText)"
+            return "NTFSGo \(productVersion.settingsText)"
         case .checking:
             return "Checking for updates…"
         case .upToDate:
@@ -348,9 +348,9 @@ public struct PreferencesView: View {
     /// action can never start two uninstalls.
     private var inlineUninstallConfirmation: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Uninstall ntfsmac completely?")
+            Text("Uninstall NTFSGo completely?")
                 .font(.system(size: 13, weight: .semibold))
-            Text("Removes the CLI, all vendored dependencies, and this privileged helper. Afterward, you can drag ntfsmac.app to the Trash. This can't be undone.")
+            Text("Removes the app runtime, privileged helper, and the guest, settings and logs shared with the CLI. You can then drag NTFSGo.app to the Trash. This can't be undone.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -370,7 +370,7 @@ public struct PreferencesView: View {
         }
         .glassCard()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Confirm complete ntfsmac uninstall")
+        .accessibilityLabel("Confirm complete NTFSGo uninstall")
     }
 
     private var isUninstallComplete: Bool {

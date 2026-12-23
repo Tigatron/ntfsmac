@@ -24,7 +24,7 @@ public enum DeveloperDiagnoseExportError: LocalizedError, Equatable {
     }
 }
 
-/// A user-controlled, local-only copy of the existing `ntfsmac diagnose --json` result.
+/// A user-controlled, local-only copy of the existing `ntfsgo diagnose --json` result.
 /// JSONSerialization validates the CLI output and formats it for a useful bug-report attachment;
 /// it does not add, remove, or upload diagnostic fields.
 public struct DeveloperDiagnoseDocument: Equatable, Sendable {
@@ -60,7 +60,7 @@ public struct DeveloperDiagnoseDocument: Equatable, Sendable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return "ntfsmac-diagnose-\(formatter.string(from: date)).json"
+        return "ntfsgo-diagnose-\(formatter.string(from: date)).json"
     }
 }
 
@@ -71,7 +71,7 @@ public enum DeveloperDiagnoseSavePanel {
     public static func present(document: DeveloperDiagnoseDocument) {
         let panel = NSSavePanel()
         panel.title = "Save Developer Diagnostic"
-        panel.message = "Save this JSON file, then attach it manually when reporting an ntfsmac issue."
+        panel.message = "Save this JSON file, then attach it manually when reporting an NTFSGo issue."
         panel.nameFieldStringValue = DeveloperDiagnoseDocument.suggestedFilename()
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Interactive source-build assistant for ntfsmac.
+# Interactive source-build assistant for ntfsgo.
 # Double-click this file in Finder, or run it as ./build.command [cli|gui|both].
 # Missing build tools are installed only after explicit user consent.
 set -uo pipefail
@@ -29,7 +29,7 @@ fi
 
 banner() {
   printf '%s\n' "+------------------------------------------------------------+"
-  printf '|%s%-60s%s|\n' "$BOLD$BLUE" "             NTFSMAC SOURCE BUILD ASSISTANT" "$RESET"
+  printf '|%s%-60s%s|\n' "$BOLD$BLUE" "             NTFSGO SOURCE BUILD ASSISTANT" "$RESET"
   printf '|%-60s|\n' " Apple Silicon CLI + self-contained macOS menu-bar app"
   printf '%s\n' "+------------------------------------------------------------+"
 }
@@ -84,9 +84,9 @@ usage() {
 Usage: ./build.command [cli|gui|both]
 
   cli   Build and verify the CLI runtime, then create
-        dist/ntfsmac-cli.tar.gz
+        dist/ntfsgo-cli.tar.gz
   gui   Build the shared CLI runtime, run the Swift tests, then create and
-        verify dist/ntfsmac.app and dist/ntfsmac.dmg
+        verify dist/NTFSGo.app and dist/NTFSGo.dmg
   both  Create and verify both distributions in one run
 
 With no argument, an interactive menu is shown. Missing command-line build
@@ -131,7 +131,7 @@ check_platform() {
 
   local arch macos_version macos_major
   arch="$(uname -m)"
-  [[ "$arch" == "arm64" ]] || fail "ntfsmac supports Apple Silicon only; detected $arch."
+  [[ "$arch" == "arm64" ]] || fail "ntfsgo supports Apple Silicon only; detected $arch."
   ok "Architecture: $arch"
 
   macos_version="$(sw_vers -productVersion 2>/dev/null || true)"
@@ -398,13 +398,13 @@ package_cli() {
   section "CLI distribution"
   mkdir -p "$DIST_DIR" || fail "Could not create $DIST_DIR."
   "$REPO_ROOT/build/lib/guest-artifact.sh" || fail "The bundled guest is missing or stale (run build/build-guest.sh)."
-  tar -czf "$DIST_DIR/ntfsmac-cli.tar.gz" --uid 0 --gid 0 --uname root --gname root \
-    -C "$REPO_ROOT" --exclude 'vendor/guest/ntfsmac-guest-source*' --exclude '.DS_Store' --exclude '.claude' \
-    install.sh vendor cli gui/Info.plist build/sources.lock build/lib/lock.sh build/guest.lock || \
+  tar -czf "$DIST_DIR/ntfsgo-cli.tar.gz" --uid 0 --gid 0 --uname root --gname root \
+    -C "$REPO_ROOT" --exclude 'vendor/guest/ntfsgo-guest-source*' --exclude '.DS_Store' --exclude '.claude' \
+    LICENSE THIRD_PARTY_LICENSES.md install.sh vendor cli gui/Info.plist build/sources.lock build/lib/lock.sh build/guest.lock || \
     fail "The CLI archive could not be created."
-  tar -tzf "$DIST_DIR/ntfsmac-cli.tar.gz" >/dev/null || fail "The CLI archive failed its integrity check."
+  tar -tzf "$DIST_DIR/ntfsgo-cli.tar.gz" >/dev/null || fail "The CLI archive failed its integrity check."
   ok "CLI archive created and readable"
-  shasum -a 256 "$DIST_DIR/ntfsmac-cli.tar.gz"
+  shasum -a 256 "$DIST_DIR/ntfsgo-cli.tar.gz"
 }
 
 package_gui() {
@@ -415,16 +415,16 @@ package_gui() {
   section "App bundle packaging"
   "$REPO_ROOT/build/package-app.sh" || fail "The app bundle could not be created."
 
-  local app="$DIST_DIR/ntfsmac.app"
+  local app="$DIST_DIR/NTFSGo.app"
   [[ -d "$app" ]] || fail "The expected app bundle is missing: $app"
   codesign --verify --deep --strict --verbose=2 "$app" || fail "The app bundle signature verification failed."
-  grep -q 'arm64' < <(file "$app/Contents/MacOS/ntfsmac-gui") || fail "The GUI executable is not an arm64 Mach-O binary."
+  grep -q 'arm64' < <(file "$app/Contents/MacOS/ntfsgo-gui") || fail "The GUI executable is not an arm64 Mach-O binary."
   ok "App bundle structure, architecture, and ad-hoc signature verified"
 
   section "DMG packaging"
   "$REPO_ROOT/build/make-dmg.sh" || fail "The DMG could not be created."
 
-  local dmg="$DIST_DIR/ntfsmac.dmg"
+  local dmg="$DIST_DIR/NTFSGo.dmg"
   [[ -f "$dmg" ]] || fail "The expected DMG is missing: $dmg"
   hdiutil verify "$dmg" || fail "The DMG failed hdiutil verification."
   ok "DMG created and verified"
@@ -435,21 +435,23 @@ print_summary() {
   section "Build complete"
   case "$TARGET" in
     cli)
-      ok "$DIST_DIR/ntfsmac-cli.tar.gz"
+      ok "$DIST_DIR/ntfsgo-cli.tar.gz"
       ;;
     gui)
-      ok "$DIST_DIR/ntfsmac.app"
-      ok "$DIST_DIR/ntfsmac.dmg"
+      ok "$DIST_DIR/NTFSGo.app"
+      ok "$DIST_DIR/NTFSGo.dmg"
       ;;
     both)
-      ok "$DIST_DIR/ntfsmac-cli.tar.gz"
-      ok "$DIST_DIR/ntfsmac.app"
-      ok "$DIST_DIR/ntfsmac.dmg"
+      ok "$DIST_DIR/ntfsgo-cli.tar.gz"
+      ok "$DIST_DIR/NTFSGo.app"
+      ok "$DIST_DIR/NTFSGo.dmg"
       ;;
   esac
   echo ""
   printf '%sNothing was installed into /usr/local.%s\n' "$DIM" "$RESET"
-  printf '%sOpen the DMG and drag ntfsmac.app to Applications when ready.%s\n' "$DIM" "$RESET"
+  if [[ "$TARGET" != cli ]]; then
+    printf '%sOpen the DMG and drag NTFSGo.app to Applications when ready.%s\n' "$DIM" "$RESET"
+  fi
 }
 
 main() {

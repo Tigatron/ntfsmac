@@ -2,7 +2,7 @@
 # The helper lists drives for the app through cli/lib/list-for-app.sh. Regression: it used to run
 # anylinuxfs against a root-owned state folder; anylinuxfs sets its guest up as the user, so that
 # failed with "permission denied" and the app never listed any drive. Listing now uses the same
-# guest a mount uses (the user's ntfsmac-app folder), prepared offline from the bundled guest.
+# guest a mount uses (the user's ntfsgo folder), prepared offline from the bundled guest.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -17,7 +17,7 @@ setup() {
   export NTFSMAC_PRODUCT=app
   export NTFSMAC_RUNTIME_HOME_OVERRIDE="$TEST_HOME"
   export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$TEST_HOME/no-such-cellar"
-  PROFILE="$TEST_HOME/Library/Application Support/ntfsmac-app"
+  PROFILE="$TEST_HOME/Library/Application Support/ntfsgo"
 
   FAKE="$TEST_HOME/fake-anylinuxfs"
   cat > "$FAKE" <<'EOF'
@@ -115,9 +115,9 @@ make_guest_archive() {
 }
 
 # The guest token: rootfs.ver must equal this build's ALPINE_RUNTIME_VERSION
-# ("ntfsmac-alpine-v2|tag|digest|anylinuxfs commit|guest profile"). anylinuxfs makes the same
+# ("ntfsgo-alpine-v2|tag|digest|anylinuxfs commit|guest profile"). anylinuxfs makes the same
 # exact check before booting a guest (vm_image.rs). A complete guest carrying any other token
-# (upstream anylinuxfs, an older ntfsmac) is never listed through: it is set aside, ours is
+# (upstream anylinuxfs, an older ntfsgo) is never listed through: it is set aside, ours is
 # unpacked and verified in its place, then the set-aside copy is cleaned up.
 @test "list-for-app: a guest without this build's token is set aside, never used" {
   make_guest_archive

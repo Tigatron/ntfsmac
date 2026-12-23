@@ -270,7 +270,7 @@ public struct PopoverContentView: View {
                 onQuit: quit
             )
         case .finishSetup:
-            // The app runs from its own runtime tree (D8), staged by the helper: without it
+            // The app runs from its own runtime tree, staged by the helper: without it
             // nothing below can work, so show setup progress or why it failed, never a dead UI.
             CLIMissingView(
                 checker: cliInstallChecker,
@@ -468,7 +468,7 @@ public struct PopoverContentView: View {
 
     /// `ui/prototype.html`'s popover header (icon-box + title/subtitle + status dot) appears in
     /// every state shown in the comp (mounted lines 113-129, idle 462-477, dirty 555-570) — was
-    /// previously just a bare "ntfsmac" headline with no icon, subtitle, or dot at all.
+    /// previously just a bare "ntfsgo" headline with no icon, subtitle, or dot at all.
     private var header: some View {
         let style = StatusIcon.style(for: appState.state)
         return HStack(spacing: 9) {
@@ -481,7 +481,7 @@ public struct PopoverContentView: View {
             .frame(width: 28, height: 28)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("ntfsmac").font(.system(size: 13, weight: .semibold))
+                Text("NTFSGo").font(.system(size: 13, weight: .semibold))
                 Text(headerSubtitle).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer()
@@ -696,7 +696,7 @@ final class QuitSequence: ObservableObject {
 }
 
 enum FDAPromptCopy {
-    static let helperServiceName = "com.khr898.ntfsmac.helper"
+    static let helperServiceName = "io.github.tigatron.ntfsgo.helper"
     static let helperPath = "/Library/PrivilegedHelperTools/\(helperServiceName)"
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
     static let instructions = "In Full Disk Access, turn on \(helperServiceName) (it may have a plain icon). Not in the list? Click Show Helper in Finder and drag it in."
@@ -725,7 +725,7 @@ struct FDAPromptView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Full Disk Access Required")
                         .font(.system(size: 14, weight: .semibold))
-                    Text("ntfsmac needs permission to mount drives.")
+                    Text("NTFSGo needs permission to mount drives.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }

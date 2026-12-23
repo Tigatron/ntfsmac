@@ -4,7 +4,7 @@
 # Upstream anylinuxfs, once the NFS share is mounted, waits only for the share itself to be
 # unmounted (DiskArbitration "disappeared" for the NFS volume). A surprise unplug never triggers
 # that: the guest VM keeps running and its nfsd keeps answering with I/O errors, so the `soft`
-# mount stays listed until someone runs `ntfsmac unmount` (the GUI has its own watcher; the CLI had
+# mount stays listed until someone runs `ntfsgo unmount` (the GUI has its own watcher; the CLI had
 # none). This patch makes the same wait also stop when the source partition (or its whole disk)
 # disappears, then force-unmounts the stale share with `diskutil unmount force` and lets the
 # existing path send the VM its quit command. Mount transport, NFS options (still `soft`) and the

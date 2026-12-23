@@ -1,7 +1,7 @@
 import Foundation
 import HelperShared
 
-/// One ntfsmac-owned NFS mount observed from the host rather than inferred from a GUI action.
+/// One ntfsgo-owned NFS mount observed from the host rather than inferred from a GUI action.
 /// `isReadOnly == nil` means the anylinuxfs runtime reported the mount but the host mount table
 /// could not be paired with it, so callers must present an explicit unverified state.
 /// `isAmbiguous == true` specifically marks conflicting/duplicate devices or mount paths (e.g.
@@ -135,7 +135,7 @@ public enum MountTableParser {
         options: [.caseInsensitive]
     )
     private static let ntfsmacExportDevice = try! NSRegularExpression(
-        pattern: #"^/mnt/ntfsmac-(disk[0-9]+(?:s[0-9]+)?)(?:/|$)"#,
+        pattern: #"^/mnt/ntfsgo-(disk[0-9]+(?:s[0-9]+)?)(?:/|$)"#,
         options: [.caseInsensitive]
     )
 
@@ -233,7 +233,7 @@ public enum MountTableParser {
 
         let exportDev = exportDeviceIdentifier(from: exportPath)
         if let device = deviceIdentifier(from: source) {
-            // A `.local` source whose explicit `ntfsmac-<dev>` export names a different BSD device
+            // A `.local` source whose explicit `ntfsgo-<dev>` export names a different BSD device
             // cannot establish ownership for either device.
             if let exportDev, exportDev != device {
                 return .thirdParty
@@ -494,7 +494,7 @@ public struct RealMountSnapshotProvider: MountSnapshotProviding {
         }
 
         // If anylinuxfs status is transiently unavailable, its stable `<device>.local` hostname
-        // still lets the host mount table identify an ntfsmac-owned session without exporting
+        // still lets the host mount table identify an ntfsgo-owned session without exporting
         // the hostname, address, volume label, or path to diagnostics.
         for item in indexedTable {
             guard case .device(let device) = item.entry.sourceKind,

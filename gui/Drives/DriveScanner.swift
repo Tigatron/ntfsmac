@@ -2,9 +2,9 @@ import Foundation
 import HelperShared
 import os
 
-private let driveScannerLog = Logger(subsystem: "com.khr898.ntfsmac", category: "DriveScanner")
+private let driveScannerLog = Logger(subsystem: "io.github.tigatron.ntfsgo", category: "DriveScanner")
 
-/// One partition `anylinuxfs list` reports as mountable by ntfsmac: NTFS/BitLocker
+/// One partition `anylinuxfs list` reports as mountable by ntfsgo: NTFS/BitLocker
 /// (the existing Windows set) or ext2/3/4. GUI-PLAN.md "Auto-detect compatible drives" —
 /// read-only, no privileged call (this unit's Don't clause: listing never goes through the
 /// XPC helper).
@@ -45,12 +45,12 @@ public struct Drive: Identifiable, Equatable, Sendable {
 /// server's WINDOWS_FS_TYPES set. The fstype is display-only — mount validates `--fs-driver`
 /// itself, never the picker.
 ///
-/// Scope filter: ntfsmac mounts only NTFS + BitLocker + ext2/3/4 (exFAT is excluded — macOS
+/// Scope filter: ntfsgo mounts only NTFS + BitLocker + ext2/3/4 (exFAT is excluded — macOS
 /// already reads/writes it natively), so `allowedFsTypes` drops the rest client-side. Mirrors
 /// `NTFSMAC_ALLOWED_FS_TYPES` in cli/lib/list-drives.sh — bash and Swift can't share source,
 /// two impls kept in sync deliberately.
 public enum DriveListParser {
-    /// Filesystems ntfsmac mounts: Windows (WINDOWS_FS_TYPES minus exfat — macOS already
+    /// Filesystems ntfsgo mounts: Windows (WINDOWS_FS_TYPES minus exfat — macOS already
     /// reads/writes exFAT) + ext2/3/4 (kernel auto-detect, no --fs-driver). Keep in sync with
     /// `NTFSMAC_ALLOWED_FS_TYPES` in cli/lib/list-drives.sh.
     static let allowedFsTypes: Set<String> = ["ntfs", "BitLocker", "ext", "ext2", "ext3", "ext4"]
@@ -130,7 +130,7 @@ public enum DriveListParser {
 /// GUI-PLAN.md "Popover — idle"). anylinuxfs 0.18.0 can return no rows for an unfiltered `list`
 /// on macOS even though each family-specific probe finds the disk, so production combines
 /// `list --microsoft` and `list --linux`. `DriveListParser.allowedFsTypes` then filters to
-/// ntfsmac's narrower scope (NTFS-family + ext2/3/4) client-side. Reuses `HelperShared`'s
+/// ntfsgo's narrower scope (NTFS-family + ext2/3/4) client-side. Reuses `HelperShared`'s
 /// `PrivilegedCommandRunning`/`RealCommandRunner` seam (already used by `HelperService`) instead
 /// Seam over privileged drive listing via the Helper daemon.
 @MainActor
@@ -140,7 +140,7 @@ public protocol DriveListingHelper: Sendable {
 
 extension HelperClient: DriveListingHelper {}
 
-/// `DriveListParser.allowedFsTypes` filters to ntfsmac's narrower scope (NTFS-family + ext2/3/4) client-side.
+/// `DriveListParser.allowedFsTypes` filters to ntfsgo's narrower scope (NTFS-family + ext2/3/4) client-side.
 /// Reuses `HelperShared`'s `PrivilegedCommandRunning`/`RealCommandRunner` seam (already used by `HelperService`)
 /// instead of a second process-spawn helper — this call itself is unprivileged, only the runner shape
 /// is reused. Production scans run away from the main actor because the first VM-backed list can
@@ -150,7 +150,7 @@ public final class DriveScanner: ObservableObject {
     @Published public private(set) var drives: [Drive] = []
     @Published public private(set) var lastError: String?
     @Published public var isPopoverVisible: Bool = false
-    /// Devices ntfsmac currently has mounted. When every listed drive is in here and no disk
+    /// Devices ntfsgo currently has mounted. When every listed drive is in here and no disk
     /// event arrived, the visible-popover safety-net timer skips its scan (T15).
     @Published public var mountedDeviceIDs: Set<String> = []
 

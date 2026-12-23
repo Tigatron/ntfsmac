@@ -17,7 +17,7 @@ setup() {
   export NTFSMAC_ANYLINUXFS_BIN="$FIXTURE_DIR/anylinuxfs"
   export NTFSMAC_VMNET_HELPER_BIN="$FIXTURE_DIR/vmnet-helper"
   export NTFSMAC_VMPROXY_BIN="$FIXTURE_DIR/vmproxy"
-  export NTFSMAC_HELPER_PATH_OVERRIDE="$FIXTURE_DIR/ntfsmac-helper"
+  export NTFSMAC_HELPER_PATH_OVERRIDE="$FIXTURE_DIR/ntfsgo-helper"
   cp "$FIXTURE_DIR/anylinuxfs" "$NTFSMAC_HELPER_PATH_OVERRIDE"
   export NTFSMAC_MACOS_VERSION_OVERRIDE="14.5"
   export NTFSMAC_ARCHITECTURE_OVERRIDE="arm64"
@@ -71,7 +71,7 @@ write_guest_versions() {
 @test "healthy: all binaries present, kernel pin matches, no quarantine" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ntfsmac version: $EXPECTED_VERSION ($EXPECTED_BUILD)"* ]] || false
+  [[ "$output" == *"ntfsgo version: $EXPECTED_VERSION ($EXPECTED_BUILD)"* ]] || false
   [[ "$output" == *"architecture: arm64"* ]] || false
   [[ "$output" == *"privileged helper: installed"* ]] || false
   [[ "$output" == *"kernel pin: match"* ]] || false
@@ -109,7 +109,7 @@ write_guest_versions() {
   [[ "$output" == *'"diagnostic_schema":8'* ]] || false
   [[ "$output" == *'"root_resolution":"ok"'* ]] || false
   [[ "$output" == *'"healthy":true'* ]] || false
-  [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_VERSION\""* ]] || false
+  [[ "$output" == *"\"ntfsgo_version\":\"$EXPECTED_VERSION\""* ]] || false
   [[ "$output" == *"\"build_version\":\"$EXPECTED_BUILD\""* ]] || false
   [[ "$output" == *'"macos_version":"14.5"'* ]] || false
   [[ "$output" == *'"architecture":"arm64"'* ]] || false
@@ -141,7 +141,7 @@ write_guest_versions() {
   [[ "$output" == *'"nfs_mount_count":0'* ]] || false
   [[ "$output" == *'"network_helper":"none"'* ]] || false
   [[ "$output" == *'"nfs_transport_contract":"inactive"'* ]] || false
-  # The guest ships with ntfsmac, so there is no network proxy to report (schema 8).
+  # The guest ships with ntfsgo, so there is no network proxy to report (schema 8).
   [[ "$output" != *'network_proxy'* ]]
 }
 
@@ -177,7 +177,7 @@ write_guest_versions() {
   [[ "$output" == *'"healthy":false'* ]]
 }
 
-@test "an unrelated NFS mount does not violate the ntfsmac transport contract" {
+@test "an unrelated NFS mount does not violate the ntfsgo transport contract" {
   export NTFSMAC_NFS_MOUNT_COUNT_OVERRIDE="1"
   export NTFSMAC_NFS_MOUNT_OUTPUT_OVERRIDE="nas.example:/share on /Volumes/Share (nfs, soft)"
 
@@ -189,7 +189,7 @@ write_guest_versions() {
   [[ "$output" == *'"healthy":true'* ]]
 }
 
-@test "a loopback-resolved ntfsmac endpoint fails closed even when vmnet is running" {
+@test "a loopback-resolved ntfsgo endpoint fails closed even when vmnet is running" {
   export NTFSMAC_NFS_MOUNT_COUNT_OVERRIDE="1"
   export NTFSMAC_NFS_MOUNT_OUTPUT_OVERRIDE="disk4s2.local:/mnt/Test on /Volumes/Test (nfs, soft)"
   set_nfs_parameters "/Volumes/Test" "disk4s2.local:/mnt/Test" "soft"
@@ -222,7 +222,7 @@ write_guest_versions() {
   [[ "$output" == *'"healthy":false'* ]]
 }
 
-@test "a non-soft ntfsmac mount fails closed" {
+@test "a non-soft ntfsgo mount fails closed" {
   export NTFSMAC_NFS_MOUNT_COUNT_OVERRIDE="1"
   export NTFSMAC_NFS_MOUNT_OUTPUT_OVERRIDE="disk4s2.local:/mnt/Test on /Volumes/Test (nfs, hard)"
   set_nfs_parameters "/Volumes/Test" "disk4s2.local:/mnt/Test" "hard"
@@ -238,7 +238,7 @@ write_guest_versions() {
   [[ "$output" == *'"healthy":false'* ]]
 }
 
-@test "a soft unrelated NFS mount cannot validate a hard ntfsmac mount" {
+@test "a soft unrelated NFS mount cannot validate a hard ntfsgo mount" {
   export NTFSMAC_NFS_MOUNT_COUNT_OVERRIDE="2"
   export NTFSMAC_NFS_MOUNT_OUTPUT_OVERRIDE="disk4s2.local:/mnt/Test on /Volumes/Test (nfs, nodev, nosuid)
 nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
@@ -260,16 +260,16 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   [[ "$output" == *'"healthy":false'* ]]
 }
 
-@test "a legacy Alpine cache is reported without exposing its path" {
+@test "a separate Alpine cache is never reported as our installed guest" {
   mkdir -p "$NTFSMAC_RUNTIME_HOME_OVERRIDE/.anylinuxfs/alpine/rootfs"
   write_guest_versions "$NTFSMAC_RUNTIME_HOME_OVERRIDE/.anylinuxfs/alpine/rootfs" "3.24.1" "2026.2.25-r0" "2.6.4-r6"
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"alpine_runtime_state":"migration_available"'* ]] || false
-  [[ "$output" == *'"alpine_installed_cache":"legacy"'* ]] || false
-  [[ "$output" == *'"alpine_installed_version":"3.24.1"'* ]] || false
-  [[ "$output" == *'"ntfs_3g_version":"2026.2.25-r0"'* ]] || false
-  [[ "$output" == *'"nfs_utils_version":"2.6.4-r6"'* ]] || false
+  [[ "$output" == *'"alpine_runtime_state":"not_initialized"'* ]] || false
+  [[ "$output" == *'"alpine_installed_cache":"none"'* ]] || false
+  [[ "$output" == *'"alpine_installed_version":"not_installed"'* ]] || false
+  [[ "$output" == *'"ntfs_3g_version":"not_installed"'* ]] || false
+  [[ "$output" == *'"nfs_utils_version":"not_installed"'* ]] || false
   [[ "$output" != *"$NTFSMAC_RUNTIME_HOME_OVERRIDE"* ]]
 }
 
@@ -385,7 +385,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"ntfsmac_version":"9.8"'* ]] || false
+  [[ "$output" == *'"ntfsgo_version":"9.8"'* ]] || false
   [[ "$output" == *'"build_version":"765"'* ]]
 }
 
@@ -413,11 +413,11 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 }
 
 @test "privileged helper disabled in launchd is reported as disabled with recovery instructions" {
-  export NTFSMAC_LAUNCHCTL_PRINT_DISABLED_OVERRIDE='"com.khr898.ntfsmac.helper" => disabled'
+  export NTFSMAC_LAUNCHCTL_PRINT_DISABLED_OVERRIDE='"io.github.tigatron.ntfsgo.helper" => disabled'
   run "$SCRIPT"
   [ "$status" -ne 0 ]
   [[ "$output" == *"privileged helper: disabled in launchd"* ]] || false
-  [[ "$output" == *"re-enable with: sudo launchctl enable system/com.khr898.ntfsmac.helper"* ]] || false
+  [[ "$output" == *"re-enable with: sudo launchctl enable system/io.github.tigatron.ntfsgo.helper"* ]] || false
   [[ "$output" == *"overall: degraded"* ]] || false
 
   run "$SCRIPT" --json
@@ -522,7 +522,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
 
 # Issue #30: diagnose runs unprivileged and resolves via PATH, so it reported "healthy" while
-# `sudo ntfsmac mount` couldn't find anylinuxfs. It now also asks the root-mode resolver.
+# `sudo ntfsgo mount` couldn't find anylinuxfs. It now also asks the root-mode resolver.
 @test "root resolution: missing when the root-mode resolver can't find anylinuxfs" {
   unset NTFSMAC_ANYLINUXFS_BIN
   mkdir -p "$FIXTURE_DIR/empty-prefix"
@@ -562,7 +562,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 @test "security sessions under root list each session's states without reasons in text" {
   export NTFSMAC_SECURITY_STATE_DIR="$FIXTURE_DIR/security"
   mkdir -p "$NTFSMAC_SECURITY_STATE_DIR"
-  printf 'schema=1\nsession=disk4s4\nendpoint=172.27.1.2\ninterface=bridge100\nanchor=com.apple/ntfsmac-disk4s4\nroute_owned=0\nprivate_link=notEnforced\nprivate_reason=NFS_SOFT_UNPROVEN\nvpn_route=unknown\nvpn_route_reason=ROUTE_SKIPPED_UNSAFE_MOUNT\npf_policy=notEnforced\npf_reason=PF_SKIPPED_UNSAFE_MOUNT\n' \
+  printf 'schema=1\nsession=disk4s4\nendpoint=172.27.1.2\ninterface=bridge100\nanchor=com.apple/ntfsgo-disk4s4\nroute_owned=0\nprivate_link=notEnforced\nprivate_reason=NFS_SOFT_UNPROVEN\nvpn_route=unknown\nvpn_route_reason=ROUTE_SKIPPED_UNSAFE_MOUNT\npf_policy=notEnforced\npf_reason=PF_SKIPPED_UNSAFE_MOUNT\n' \
     > "$NTFSMAC_SECURITY_STATE_DIR/disk4s4.state"
   NTFSMAC_EFFECTIVE_UID=0 run "$SCRIPT"
   [[ "$output" == *"diagnose: security sessions:"* ]] || false
@@ -585,10 +585,10 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_RUNTIME_HOME_OVERRIDE="$FIXTURE_DIR/legacy-home"
   mkdir -p "$NTFSMAC_RUNTIME_HOME_OVERRIDE/.anylinuxfs/alpine"
   run "$SCRIPT" --json
-  [[ "$output" == *'"legacy_anylinuxfs":"ntfsmac_only"'* ]] || false
+  [[ "$output" == *'"legacy_anylinuxfs":"present"'* ]] || false
   touch "$NTFSMAC_RUNTIME_HOME_OVERRIDE/.anylinuxfs/notes"
   run "$SCRIPT" --json
-  [[ "$output" == *'"legacy_anylinuxfs":"other_content"'* ]] || false
+  [[ "$output" == *'"legacy_anylinuxfs":"present"'* ]] || false
   run "$SCRIPT"
-  [[ "$output" == *"files ntfsmac did not create"* ]] || false
+  [[ "$output" == *"separate ~/.anylinuxfs state detected"* ]] || false
 }

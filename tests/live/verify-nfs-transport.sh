@@ -49,21 +49,21 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   [[ "$source" != "$line" ]] || continue
   host="${source%%:*}"
 
-  # ntfsmac normally uses `<device>.local` (whole-disk or partitioned); raw addresses are
+  # ntfsgo normally uses `<device>.local` (whole-disk or partitioned); raw addresses are
   # accepted only when they fall inside the audited anylinuxfs vmnet pool and export under
   # `/mnt/<name>`, covering mDNS registration fallback without broadening the contract to
   # arbitrary corporate 172.16/12 NAS mounts. Any `.local` hostname with an invalid export
-  # shape or mismatched `ntfsmac-<dev>` alias fails closed immediately.
+  # shape or mismatched `ntfsgo-<dev>` alias fails closed immediately.
   if ntfsmac_is_local_nfs_host "$host"; then
     ntfsmac_is_owned_nfs_source "$source" 0 \
-      || fail "an ntfsmac NFS mount has an invalid export or mismatched device alias"
+      || fail "an ntfsgo NFS mount has an invalid export or mismatched device alias"
   else
     ntfsmac_is_owned_nfs_source "$source" 0 || continue
   fi
   host="$NTFSMAC_NFS_HOST"
 
   if ! ntfsmac_verify_nfs_line "$source" "$line" "$mount_output" "$nfsstat_output"; then
-    fail "an ntfsmac NFS mount is not soft"
+    fail "an ntfsgo NFS mount is not soft"
   fi
 
   resolved="${NTFSMAC_LIVE_RESOLVED_IP_OVERRIDE-}"
@@ -75,7 +75,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     fi
   fi
   ntfsmac_is_vmnet_ip "$resolved" \
-    || fail "an ntfsmac endpoint is outside the vmnet pool"
+    || fail "an ntfsgo endpoint is outside the vmnet pool"
 
   route_interface="${NTFSMAC_LIVE_ROUTE_INTERFACE_OVERRIDE-}"
   if [[ -z "$route_interface" ]]; then
@@ -85,5 +85,5 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   checked=$((checked + 1))
 done <<< "$mount_output"
 
-[[ "$checked" -gt 0 ]] || fail "no ntfsmac-owned NFS mount was identified"
-printf 'verify-nfs-transport: PASS — %s ntfsmac mount(s), vmnet/private/soft, no loopback listener\n' "$checked"
+[[ "$checked" -gt 0 ]] || fail "no ntfsgo-owned NFS mount was identified"
+printf 'verify-nfs-transport: PASS — %s ntfsgo mount(s), vmnet/private/soft, no loopback listener\n' "$checked"

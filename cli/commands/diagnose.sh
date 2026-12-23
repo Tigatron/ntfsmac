@@ -24,8 +24,8 @@ fi
 # Swift can't share source — kept in sync deliberately, same pattern as list-drives.sh's own
 # comment about its Swift-side counterpart). NTFSMAC_PREFIX matches every other command's
 # convention (install.sh, uninstall.sh).
-PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsmac}"
-HOMEBREW_OPT_PREFIX="/opt/homebrew/opt/ntfsmac"
+PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsgo}"
+HOMEBREW_OPT_PREFIX="/opt/homebrew/opt/ntfsgo"
 
 json_mode=0
 for arg in "$@"; do
@@ -76,13 +76,13 @@ resolve_bin() {
   return 1
 }
 
-# check_root_resolution — "ok" if `sudo ntfsmac mount` would find anylinuxfs, else "missing"
+# check_root_resolution — "ok" if `sudo ntfsgo mount` would find anylinuxfs, else "missing"
 # (issue #30). This script runs unprivileged and resolves via PATH, which root never does, so
 # without this it reported healthy while the real root-mode lookup failed. Mirrors the callers
 # exactly: nfs-mount.sh/unmount.sh use NTFSMAC_ANYLINUXFS_BIN when set, else the resolver.
 # shellcheck source=../lib/resolve-vendor-bin.sh
 source "$SCRIPT_DIR/../lib/resolve-vendor-bin.sh"
-# D8: report on the install this script belongs to (the GUI's runtime tree or a CLI install).
+# Report on the install this script belongs to (the GUI's runtime tree or a CLI install).
 if [[ -z "${NTFSMAC_PREFIX:-}" && -n "$RESOLVE_VENDOR_BIN_SELF_PREFIX" ]]; then PREFIX="$RESOLVE_VENDOR_BIN_SELF_PREFIX"; fi
 # shellcheck source=../lib/vm-sizing.sh
 source "$SCRIPT_DIR/../lib/vm-sizing.sh"
@@ -173,10 +173,6 @@ inspect_alpine_installation() {
       ALPINE_INSTALLED_CACHE="pinned"
       rootfs="$base/rootfs"
       ;;
-    migration_available)
-      ALPINE_INSTALLED_CACHE="legacy"
-      rootfs="$runtime_home/.anylinuxfs/alpine/rootfs"
-      ;;
     mismatch|incomplete)
       ALPINE_INSTALLED_CACHE="pinned_unusable"
       rootfs="$base/rootfs"
@@ -199,8 +195,7 @@ inspect_alpine_installation() {
 
   # Refuse symlinked cache roots: diagnostics are read-only and must not follow an attacker-chosen
   # path merely to collect a version. Missing/incomplete files remain explicit fixed tokens.
-  if [[ -L "$(runtime_alpine_profile_dir "$runtime_home")" || -L "$runtime_home/.anylinuxfs" ||
-        -L "$runtime_home/.anylinuxfs/alpine" || -L "$base" || -L "$rootfs" || ! -d "$rootfs" ]]; then
+  if [[ -L "$(runtime_alpine_profile_dir "$runtime_home")" || -L "$base" || -L "$rootfs" || ! -d "$rootfs" ]]; then
     ALPINE_INSTALLED_VERSION="unknown"
     NTFS_3G_VERSION="unknown"
     NFS_UTILS_VERSION="unknown"
@@ -434,8 +429,8 @@ check_nfs_transport_contract() {
   local helper="$1" bridge="$2" mounts="$3" nfs_parameters="$4"
   local line source host resolved route_interface listener_count identified=0
 
-  # Classify only ntfsmac's stable synthetic hostnames. An unrelated NAS mount must not degrade
-  # ntfsmac health merely because it also uses NFS.
+  # Classify only ntfsgo's stable synthetic hostnames. An unrelated NAS mount must not degrade
+  # ntfsgo health merely because it also uses NFS.
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -n "$line" ]] || continue
     source="${line%% on *}"
@@ -557,13 +552,13 @@ check_helper_status() {
   fi
 
   local helper_path
-  helper_path="${NTFSMAC_HELPER_PATH_OVERRIDE-/Library/PrivilegedHelperTools/com.khr898.ntfsmac.helper}"
+  helper_path="${NTFSMAC_HELPER_PATH_OVERRIDE-/Library/PrivilegedHelperTools/io.github.tigatron.ntfsgo.helper}"
   if [[ -z "$helper_path" || ! -f "$helper_path" ]]; then
     printf 'not_installed\n'
     return
   fi
 
-  local label="com.khr898.ntfsmac.helper"
+  local label="io.github.tigatron.ntfsgo.helper"
   local disabled_output
   if [[ -n "${NTFSMAC_LAUNCHCTL_PRINT_DISABLED_OVERRIDE+x}" ]]; then
     disabled_output="$NTFSMAC_LAUNCHCTL_PRINT_DISABLED_OVERRIDE"
@@ -638,7 +633,7 @@ component_json_array() {
 # check_macos_version — reports the macOS product version. Two reasons diagnose grew this:
 # (1) triage reports (see README "Troubleshooting" / the issue tracker) kept omitting the OS
 # version, so the first ask on every "installed but not working" report was "which macOS?";
-# (2) ntfsmac requires macOS 13.0+, so an older host is a real cause of that symptom, worth
+# (2) ntfsgo requires macOS 13.0+, so an older host is a real cause of that symptom, worth
 # flagging directly. Overridable for tests via NTFSMAC_MACOS_VERSION_OVERRIDE — note the `-`
 # (not `:-`) default: an explicitly-set empty value simulates sw_vers returning nothing
 # (reported as "unknown"), while leaving it unset runs sw_vers normally. bash-3.2 + set -u
@@ -741,7 +736,7 @@ main() {
   vmnet_helper_version_status="$(version_status "$vmnet_helper_version" "$VMNET_HELPER_EXPECTED_VERSION")"
   vmnet_helper_source_commit="$(vmnet_helper_commit)"
 
-  # ntfsmac requires macOS 13.0+ on Apple Silicon. Only a real, parseable major version
+  # ntfsgo requires macOS 13.0+ on Apple Silicon. Only a real, parseable major version
   # below 13 flips health; an unknown/undetected version is reported but left non-fatal.
   # Portable "is it all digits" test (case glob) instead of a regex — bash-3.2 safe.
   macos_major="${macos_version%%.*}"
@@ -760,7 +755,7 @@ main() {
   [[ "$architecture" != "arm64" ]] && healthy=0
   [[ "$helper_status" == "disabled" ]] && healthy=0
   case "$ALPINE_RUNTIME_STATE" in
-    initialized|not_initialized|migration_available) ;;
+    initialized|not_initialized) ;;
     *) healthy=0 ;;
   esac
   [[ "$anylinuxfs_version_status" == "mismatch" ]] && healthy=0
@@ -775,7 +770,7 @@ main() {
     [[ "$vpn_default_route" -eq 1 ]] && vpn_json=true || vpn_json=false
     missing_json="$(component_json_array "$MISSING_COMPONENTS")"
     quarantined_json="$(component_json_array "$QUARANTINED_COMPONENTS")"
-    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"legacy_anylinuxfs":"%s","security_sessions":%s}\n' \
+    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsgo_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"legacy_anylinuxfs":"%s","security_sessions":%s}\n' \
       "$NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION" "$healthy_json" "$NTFSMAC_VERSION" \
       "$NTFSMAC_BUILD_VERSION" "$macos_version" "$architecture" "$helper_json" "$helper_status" \
       "$MISSING_BINS" "$missing_json" "$QUARANTINED_BINS" "$quarantined_json" \
@@ -790,23 +785,23 @@ main() {
       "$vpn_json" "$mount_count" \
       "${LEGACY_ANYLINUXFS_STATE:-unknown}" "$SECURITY_SESSIONS_JSON"
   else
-    echo "diagnose: ntfsmac version: $NTFSMAC_VERSION ($NTFSMAC_BUILD_VERSION)"
+    echo "diagnose: ntfsgo version: $NTFSMAC_VERSION ($NTFSMAC_BUILD_VERSION)"
     echo "diagnose: macOS version: $macos_version"
-    [[ "$macos_supported" -eq 0 ]] && echo "diagnose:   unsupported — ntfsmac requires macOS 13.0+"
+    [[ "$macos_supported" -eq 0 ]] && echo "diagnose:   unsupported — ntfsgo requires macOS 13.0+"
     echo "diagnose: architecture: $architecture"
-    [[ "$architecture" != "arm64" ]] && echo "diagnose:   unsupported — ntfsmac requires Apple Silicon"
+    [[ "$architecture" != "arm64" ]] && echo "diagnose:   unsupported — ntfsgo requires Apple Silicon"
     case "$helper_status" in
       installed)
         echo "diagnose: privileged helper: installed"
         ;;
       disabled)
         echo "diagnose: privileged helper: disabled in launchd"
-        echo "diagnose:   re-enable with: sudo launchctl enable system/com.khr898.ntfsmac.helper && sudo launchctl bootstrap system /Library/LaunchDaemons/com.khr898.ntfsmac.helper.plist"
+        echo "diagnose:   re-enable with: sudo launchctl enable system/io.github.tigatron.ntfsgo.helper && sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.tigatron.ntfsgo.helper.plist"
         echo "diagnose:   or toggle ON in System Settings ▸ General ▸ Login Items & Extensions"
         ;;
       unregistered)
         echo "diagnose: privileged helper: not registered in launchd"
-        echo "diagnose:   register with: sudo launchctl bootstrap system /Library/LaunchDaemons/com.khr898.ntfsmac.helper.plist"
+        echo "diagnose:   register with: sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.tigatron.ntfsgo.helper.plist"
         ;;
       *)
         echo "diagnose: privileged helper: not installed"
@@ -818,7 +813,7 @@ main() {
     [[ -n "$QUARANTINED_COMPONENTS" ]] && echo "diagnose:   quarantined components: $QUARANTINED_COMPONENTS"
     echo "diagnose: kernel pin: $kernel_pin"
     echo "diagnose: root resolution: $root_resolution"
-    [[ "$root_resolution" == "missing" ]] && echo "diagnose:   'sudo ntfsmac mount' can't find anylinuxfs (searched: $(NTFSMAC_EFFECTIVE_UID=0 NTFSMAC_ALLOW_UNSAFE_PATH=0 resolve_vendor_bin_searched_prefixes))"
+    [[ "$root_resolution" == "missing" ]] && echo "diagnose:   'sudo ntfsgo mount' can't find anylinuxfs (searched: $(NTFSMAC_EFFECTIVE_UID=0 NTFSMAC_ALLOW_UNSAFE_PATH=0 resolve_vendor_bin_searched_prefixes))"
     echo "diagnose: anylinuxfs: $anylinuxfs_version (expected $ANYLINUXFS_EXPECTED_VERSION, $anylinuxfs_version_status; source $ANYLINUXFS_SOURCE_COMMIT)"
     echo "diagnose: vmproxy source version: $VMPROXY_SOURCE_VERSION"
     echo "diagnose: libkrun: $LIBKRUN_VERSION"
@@ -829,8 +824,7 @@ main() {
     echo "diagnose: Alpine installed: $ALPINE_INSTALLED_VERSION ($ALPINE_INSTALLED_CACHE cache)"
     echo "diagnose: VM size: $(vm_sizing_describe "$(runtime_alpine_profile_dir "${NTFSMAC_RUNTIME_HOME_OVERRIDE-${HOME:-}}")")"
     case "${LEGACY_ANYLINUXFS_STATE:-unknown}" in
-      ntfsmac_only) echo "diagnose: old ~/.anylinuxfs: holds only ntfsmac's old caches (removed after the next mount)" ;;
-      other_content) echo "diagnose: old ~/.anylinuxfs: holds files ntfsmac did not create — left alone; delete it yourself if you don't use standalone anylinuxfs" ;;
+      present) echo "diagnose: separate ~/.anylinuxfs state detected (left untouched)" ;;
     esac
     echo "diagnose: ntfs-3g installed: $NTFS_3G_VERSION"
     echo "diagnose: nfs-utils installed: $NFS_UTILS_VERSION"

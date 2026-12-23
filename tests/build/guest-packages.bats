@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # tests/build/guest-packages.bats — T13 follow-up: the guest setup script upgrades the base image's
-# own packages (musl, busybox, zlib, libcrypto3, ...) before adding ntfsmac's, so a fresh rootfs
+# own packages (musl, busybox, zlib, libcrypto3, ...) before adding ntfsgo's, so a fresh rootfs
 # isn't stuck at the pinned image's package versions. Runs the real patch on upstream's main.go.
 
 bats_require_minimum_version 1.5.0

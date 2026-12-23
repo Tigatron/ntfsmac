@@ -23,7 +23,7 @@ setup() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"from $SUBNET to $SUBNET"* ]] || false
   [[ "$output" == *"port { 2049, 32767 }"* ]] || false
-  [[ "$output" == *"label \"ntfsmac-$SESSION-nfs\""* ]]
+  [[ "$output" == *"label \"ntfsgo-$SESSION-nfs\""* ]]
 }
 
 @test "no unrendered placeholder remains" {

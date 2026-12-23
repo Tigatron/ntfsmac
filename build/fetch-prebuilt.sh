@@ -90,7 +90,7 @@ main() {
 }
 
 # The images tarball (sha256-pinned as a whole) also carries Image-4K, a 4K-page kernel that
-# anylinuxfs boots only for --kernel-page-size 4k or f2fs with 4K blocks. ntfsmac passes neither
+# anylinuxfs boots only for --kernel-page-size 4k or f2fs with 4K blocks. ntfsgo passes neither
 # and never mounts f2fs, so the 28.5 MB image would ship unused.
 drop_unused_kernel_images() {
   rm -f "$1/Image-4K"

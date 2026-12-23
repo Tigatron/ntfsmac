@@ -19,7 +19,7 @@ source "$SECURITY_LIB_DIR/run-with-progress.sh"
 # shellcheck source=mount-table.sh
 source "$SECURITY_LIB_DIR/mount-table.sh"
 
-SECURITY_STATE_DIR="${NTFSMAC_SECURITY_STATE_DIR:-/var/run/ntfsmac/security}"
+SECURITY_STATE_DIR="${NTFSMAC_SECURITY_STATE_DIR:-/var/run/io.github.tigatron.ntfsgo/security}"
 SECURITY_PFCTL_BIN="${NTFSMAC_PFCTL_BIN:-/sbin/pfctl}"
 SECURITY_MOUNT_BIN="${NTFSMAC_MOUNT_BIN:-/sbin/mount}"
 SECURITY_NFSSTAT_BIN="${NTFSMAC_NFSSTAT_BIN:-/usr/bin/nfsstat}"
@@ -27,7 +27,7 @@ SECURITY_DSCACHEUTIL_BIN="${NTFSMAC_DSCACHEUTIL_BIN:-/usr/bin/dscacheutil}"
 SECURITY_IFCONFIG_BIN="${NTFSMAC_IFCONFIG_BIN:-/sbin/ifconfig}"
 SECURITY_PS_BIN="${NTFSMAC_PS_BIN:-/bin/ps}"
 SECURITY_ANYLINUXFS_BIN="${NTFSMAC_ANYLINUXFS_BIN:-${ANYLINUXFS_BIN:-}}"
-SECURITY_ANCHOR_PREFIX="com.apple/ntfsmac-"
+SECURITY_ANCHOR_PREFIX="com.apple/ntfsgo-"
 
 # A VPN can capture the vmnet guest endpoint before anylinuxfs performs its host-side NFS
 # readiness check. These globals carry the exact PF token/host-route ownership acquired while
@@ -77,7 +77,7 @@ security_status_output() {
     return 0
   fi
   [[ -n "$SECURITY_ANYLINUXFS_BIN" && -x "$SECURITY_ANYLINUXFS_BIN" ]] || return 1
-  status_tmp="$(mktemp "${TMPDIR:-/tmp}/ntfsmac-security-status.XXXXXX")" || return 1
+  status_tmp="$(mktemp "${TMPDIR:-/tmp}/ntfsgo-security-status.XXXXXX")" || return 1
   trap 'rm -f -- "$status_tmp"; trap - INT; kill -INT $$' INT
   trap 'rm -f -- "$status_tmp"; trap - TERM; kill -TERM $$' TERM
   if run_with_progress "${NTFSMAC_SECURITY_STATUS_TIMEOUT:-5}" 10 "security-status" \
@@ -579,7 +579,7 @@ security_apply_pf() {
     return 0
   }
 
-  rules_file="$(mktemp "${TMPDIR:-/tmp}/ntfsmac-pf.XXXXXX")" || {
+  rules_file="$(mktemp "${TMPDIR:-/tmp}/ntfsgo-pf.XXXXXX")" || {
     SECURITY_PF_REASON="PF_RULE_RENDER_FAILED"
     return 0
   }
@@ -622,9 +622,9 @@ security_apply_pf() {
   trap - INT TERM
 
   loaded_rules="$("$SECURITY_PFCTL_BIN" -a "$anchor" -sr 2>/dev/null)" || true
-  if ! grep -Eq "label[[:space:]]+\\\"?ntfsmac-${session}-nfs\\\"?([[:space:]]|$)" <<< "$loaded_rules" \
-    || ! grep -Eq "label[[:space:]]+\\\"?ntfsmac-${session}-egress-block\\\"?([[:space:]]|$)" <<< "$loaded_rules" \
-    || ! grep -Eq "label[[:space:]]+\\\"?ntfsmac-${session}-ingress-block\\\"?([[:space:]]|$)" <<< "$loaded_rules"; then
+  if ! grep -Eq "label[[:space:]]+\\\"?ntfsgo-${session}-nfs\\\"?([[:space:]]|$)" <<< "$loaded_rules" \
+    || ! grep -Eq "label[[:space:]]+\\\"?ntfsgo-${session}-egress-block\\\"?([[:space:]]|$)" <<< "$loaded_rules" \
+    || ! grep -Eq "label[[:space:]]+\\\"?ntfsgo-${session}-ingress-block\\\"?([[:space:]]|$)" <<< "$loaded_rules"; then
     if security_release_pf "$anchor" "$SECURITY_PF_TOKEN"; then
       SECURITY_PF_TOKEN=""
       SECURITY_PF_REASON="PF_MEASUREMENT_FAILED"
@@ -648,7 +648,7 @@ security_apply_for_mount() {
 
   security_valid_session "$session" || return 1
   # macOS's root `anchor "com.apple/*"` evaluates direct children only. Keep every session
-  # directly below `com.apple`; an extra `ntfsmac/` level would load rules that never run.
+  # directly below `com.apple`; an extra `ntfsgo/` level would load rules that never run.
   anchor="$SECURITY_ANCHOR_PREFIX$session"
   mount_point="$(security_mount_point_for_session "$session")" || mount_point=""
   source="$(security_source_for_mount_point "$mount_point")" || source=""
@@ -670,7 +670,7 @@ security_apply_for_mount() {
           host=""
         fi
       else
-        # Raw vmnet IP fallback must never carry another BSD device's `ntfsmac-<dev>` alias.
+        # Raw vmnet IP fallback must never carry another BSD device's `ntfsgo-<dev>` alias.
         export_device="$(ntfsmac_nfs_export_device "$source" || true)"
         if [[ -n "$export_device" && "$export_device" != "$session" ]]; then
           source=""

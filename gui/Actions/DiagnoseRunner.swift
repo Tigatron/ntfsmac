@@ -1,7 +1,7 @@
 import Foundation
 import HelperShared
 
-/// Summary fields decoded from `ntfsmac diagnose --json` (`cli/commands/diagnose.sh`'s `main()`,
+/// Summary fields decoded from `ntfsgo diagnose --json` (`cli/commands/diagnose.sh`'s `main()`,
 /// `json_mode` branch). Fixed runtime identifiers are privacy-safe; paths and cache contents are
 /// deliberately absent. `DeveloperDiagnoseDocument` preserves the complete raw JSON for support.
 public struct DiagnoseReport: Codable, Equatable, Sendable {
@@ -45,7 +45,7 @@ public struct DiagnoseReport: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case diagnosticSchema = "diagnostic_schema"
         case healthy
-        case ntfsmacVersion = "ntfsmac_version"
+        case ntfsmacVersion = "ntfsgo_version"
         case buildVersion = "build_version"
         case macosVersion = "macos_version"
         case architecture
@@ -221,7 +221,7 @@ public struct DiagnoseSetupContext: Equatable, Sendable {
 
 /// `Diagnose` (GUI-PLAN.md v1 feature 7): read-only, reachable from idle + error states — this
 /// unit's Do clause. Reuses `HelperShared`'s `PrivilegedCommandRunning`/`RealCommandRunner` seam
-/// (same non-privileged-call pattern as `DriveScanner`) since `ntfsmac diagnose` never touches
+/// (same non-privileged-call pattern as `DriveScanner`) since `ntfsgo diagnose` never touches
 /// pf/route/mount state (`diagnose.sh`'s own header comment).
 @MainActor
 public final class DiagnoseRunner: ObservableObject {
@@ -236,7 +236,7 @@ public final class DiagnoseRunner: ObservableObject {
 
     public init(
         runner: any PrivilegedCommandRunning = RealCommandRunner(),
-        ntfsmacPath: String = "\(installPrefix)/bin/ntfsmac",
+        ntfsmacPath: String = "\(installPrefix)/bin/ntfsgo",
         fileExists: @escaping (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) },
         setupContext: (@MainActor () -> DiagnoseSetupContext)? = nil
     ) {
@@ -287,7 +287,7 @@ public final class DiagnoseRunner: ObservableObject {
             if let context = setupContext?(), context.helperReachable {
                 errorMessage = "The helper is running but couldn't install the command-line tools: \(context.stagingDetail ?? "not attempted"). Press Retry in the setup screen."
             } else {
-                errorMessage = "ntfsmac isn't installed yet. If you just installed the helper, this can take a few seconds — try again, or use Preferences ▸ Reinstall privileged helper."
+                errorMessage = "NTFSGo isn't installed yet. If you just installed the helper, this can take a few seconds — try again, or use Preferences ▸ Reinstall privileged helper."
             }
             return nil
         }

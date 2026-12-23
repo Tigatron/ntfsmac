@@ -10,24 +10,24 @@ public protocol WorkspaceOpening {
 
 extension NSWorkspace: WorkspaceOpening {
     public func openPathInFinder(_ path: String) -> Bool {
-        NSLog("ntfsmac: opening a mounted volume in Finder")
+        NSLog("NTFSGo: opening a mounted volume in Finder")
         let url = URL(fileURLWithPath: path)
         
         // Tier 1: Native URL opening (cleanest, standard Cocoa way)
         if NSWorkspace.shared.open(url) {
-            NSLog("ntfsmac: Tier 1 succeeded (NSWorkspace.shared.open)")
+            NSLog("NTFSGo: Tier 1 succeeded (NSWorkspace.shared.open)")
             return true
         }
         
         // Tier 2: selectFile (AppKit fallback, reveals directory content)
         if NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path) {
-            NSLog("ntfsmac: Tier 2 succeeded (NSWorkspace.shared.selectFile)")
+            NSLog("NTFSGo: Tier 2 succeeded (NSWorkspace.shared.selectFile)")
             return true
         }
         
         // Tier 3: activateFileViewerSelecting (opens parent folder and highlights this drive)
         NSWorkspace.shared.activateFileViewerSelecting([url])
-        NSLog("ntfsmac: Tier 3 executed (NSWorkspace.shared.activateFileViewerSelecting)")
+        NSLog("NTFSGo: Tier 3 executed (NSWorkspace.shared.activateFileViewerSelecting)")
         
         // Tier 4: Spawning /usr/bin/open directly via Process in background
         Task.detached(priority: .userInitiated) {
@@ -38,11 +38,11 @@ extension NSWorkspace: WorkspaceOpening {
                 try process.run()
                 process.waitUntilExit()
                 if process.terminationStatus == 0 {
-                    NSLog("ntfsmac: Tier 4 succeeded (/usr/bin/open Process)")
+                    NSLog("NTFSGo: Tier 4 succeeded (/usr/bin/open Process)")
                     return
                 }
             } catch {
-                NSLog("ntfsmac: Tier 4 failed, %@", String(describing: error))
+                NSLog("NTFSGo: Tier 4 failed, %@", String(describing: error))
             }
             
             // Tier 5: Spawning /bin/sh shell to open path (mimics terminal exactly)
@@ -53,14 +53,14 @@ extension NSWorkspace: WorkspaceOpening {
                 try shProcess.run()
                 shProcess.waitUntilExit()
                 if shProcess.terminationStatus == 0 {
-                    NSLog("ntfsmac: Tier 5 succeeded (/bin/sh Process)")
+                    NSLog("NTFSGo: Tier 5 succeeded (/bin/sh Process)")
                     return
                 }
             } catch {
-                NSLog("ntfsmac: Tier 5 failed, %@", String(describing: error))
+                NSLog("NTFSGo: Tier 5 failed, %@", String(describing: error))
             }
             
-            NSLog("ntfsmac: All 5 open tiers failed")
+            NSLog("NTFSGo: All 5 open tiers failed")
         }
         
         return true
@@ -69,7 +69,7 @@ extension NSWorkspace: WorkspaceOpening {
 
 /// `Open in Finder` (GUI-PLAN.md "Popover — mounted"): reveals the mount point by
 /// spawning `/usr/bin/open` via `Process` — `NSWorkspace.open(URL)` silently fails on
-/// NFS-mounted volumes (which ntfsmac's vmnet bridge mounts are classified as), so the
+/// NFS-mounted volumes (which ntfsgo's vmnet bridge mounts are classified as), so the
 /// subprocess approach is deliberate, not an oversight.
 @MainActor
 public final class FinderOpener {

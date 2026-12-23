@@ -51,7 +51,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
         <plist version="1.0">
         <dict>
             <key>CFBundleIdentifier</key>
-            <string>com.khr898.ntfsmac</string>
+            <string>io.github.tigatron.ntfsgo</string>
             <key>CFBundleShortVersionString</key>
             <string>2.4.0</string>
             <key>CFBundleVersion</key>
@@ -63,13 +63,13 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     }
 
     if !missing.contains("gui") {
-        let guiPath = macos.appendingPathComponent("ntfsmac-gui")
+        let guiPath = macos.appendingPathComponent("ntfsgo-gui")
         try "binary".write(to: guiPath, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: guiPath.path)
     }
 
     if !missing.contains("helper") {
-        let helperPath = launchServices.appendingPathComponent("com.khr898.ntfsmac.helper")
+        let helperPath = launchServices.appendingPathComponent("io.github.tigatron.ntfsgo.helper")
         try "helper-binary".write(to: helperPath, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperPath.path)
     }
@@ -87,13 +87,13 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     let mockMount = tempDir.appendingPathComponent("mount")
-    let mockApp = mockMount.appendingPathComponent("ntfsmac.app")
+    let mockApp = mockMount.appendingPathComponent("NTFSGo.app")
     try createMockBundle(at: mockApp)
 
     let runner = FakeCommandRunner()
     let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier()) { _, mountPoint in
         // Simulate hdiutil attach populating the mount point
-        try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("ntfsmac.app"))
+        try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("NTFSGo.app"))
     }
 
     let fakeDMG = tempDir.appendingPathComponent("update.dmg")
@@ -102,8 +102,8 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     let stagedApp = try await service.extractAndValidate(dmgURL: fakeDMG, signatureData: testSignature)
     defer { try? FileManager.default.removeItem(at: stagedApp.deletingLastPathComponent()) }
 
-    #expect(FileManager.default.fileExists(atPath: stagedApp.appendingPathComponent("Contents/MacOS/ntfsmac-gui").path))
-    #expect(FileManager.default.fileExists(atPath: stagedApp.appendingPathComponent("Contents/Library/LaunchServices/com.khr898.ntfsmac.helper").path))
+    #expect(FileManager.default.fileExists(atPath: stagedApp.appendingPathComponent("Contents/MacOS/ntfsgo-gui").path))
+    #expect(FileManager.default.fileExists(atPath: stagedApp.appendingPathComponent("Contents/Library/LaunchServices/io.github.tigatron.ntfsgo.helper").path))
     #expect(runner.invocations.contains { $0.path == "/usr/bin/codesign" })
     #expect(runner.invocations.contains { $0.path == "/usr/bin/hdiutil" && $0.args.first == "detach" })
 }
@@ -114,18 +114,18 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     let mockMount = tempDir.appendingPathComponent("mount")
-    let mockApp = mockMount.appendingPathComponent("ntfsmac.app")
+    let mockApp = mockMount.appendingPathComponent("NTFSGo.app")
     try createMockBundle(at: mockApp, missing: ["gui"])
 
     let runner = FakeCommandRunner()
     let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier()) { _, mountPoint in
-        try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("ntfsmac.app"))
+        try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("NTFSGo.app"))
     }
 
     let fakeDMG = tempDir.appendingPathComponent("update.dmg")
     try "dummy".write(to: fakeDMG, atomically: true, encoding: .utf8)
 
-    await #expect(throws: UpdateExtractionError.invalidBundleStructure("Missing main executable ntfsmac-gui")) {
+    await #expect(throws: UpdateExtractionError.invalidBundleStructure("Missing main executable ntfsgo-gui")) {
         _ = try await service.extractAndValidate(dmgURL: fakeDMG, signatureData: testSignature)
     }
 }
@@ -136,13 +136,13 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     let mockMount = tempDir.appendingPathComponent("mount")
-    let mockApp = mockMount.appendingPathComponent("ntfsmac.app")
+    let mockApp = mockMount.appendingPathComponent("NTFSGo.app")
     try createMockBundle(at: mockApp)
 
     let runner = FakeCommandRunner()
     runner.codesignExitCode = 1 // simulate broken signature
     let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier()) { _, mountPoint in
-        try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("ntfsmac.app"))
+        try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("NTFSGo.app"))
     }
 
     let fakeDMG = tempDir.appendingPathComponent("update.dmg")
@@ -159,7 +159,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     let mockMount = tempDir.appendingPathComponent("mount")
-    let mockApp = mockMount.appendingPathComponent("ntfsmac.app")
+    let mockApp = mockMount.appendingPathComponent("NTFSGo.app")
     try createMockBundle(at: mockApp)
 
     // Stamp quarantine attribute
@@ -169,7 +169,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
 
     let runner = FakeCommandRunner()
     let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier()) { _, mountPoint in
-        try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("ntfsmac.app"))
+        try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("NTFSGo.app"))
     }
 
     let fakeDMG = tempDir.appendingPathComponent("update.dmg")

@@ -45,7 +45,7 @@ VMNET_HELPER_VERSION=v0.12.0
 VMNET_HELPER_ASSET=vmnet-helper.tar.gz
 VMNET_HELPER_SHA256=0f123c29565e36278aca57e13917d3a7db098e8c1552389f9332331c9dfc6381
 
-# gvproxy is not built or shipped: every ntfsmac mount forces `--net-helper vmnet` and first-boot
+# gvproxy is not built or shipped: every ntfsgo mount forces `--net-helper vmnet` and first-boot
 # guest setup uses libkrun TSI, so anylinuxfs never starts it (maintainer decision 2026-12-07).
 
 # Go toolchain for every Go build (init-rootfs) and CI — exact release, exported as
@@ -69,9 +69,9 @@ ALPINE_DIGEST=sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a9580
 
 # Guest NFS start script — https://github.com/nohajc/docker-nfs-server (develop branch, nohajc's
 # libkrun fork of ehough/docker-nfs-server). Upstream init-rootfs downloads it from the floating
-# branch head with no checksum and runs it as guest root on every mount; ntfsmac's init-rootfs
+# branch head with no checksum and runs it as guest root on every mount; ntfsgo's init-rootfs
 # patch pins it to this commit and refuses any other bytes. Commit 8ddf22a (2026-05-04) is the
-# exact script every existing ntfsmac guest already runs (sha256 compared against a live cache).
+# exact script verified against the original guest cache by SHA-256.
 ENTRYPOINT_COMMIT=8ddf22ad566c35ba9b2ab667989c1a311681c25d
 ENTRYPOINT_SHA256=4eb3888fa031e389817191d132002957d0b5cc8beb6caebe914177ac0db23e7d
 

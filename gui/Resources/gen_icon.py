@@ -1,4 +1,4 @@
-"""Generate ntfsmac's macOS app icon: clean drive+connect glyph on the app's own brand-blue
+"""Generate ntfsgo's macOS app icon: clean drive+connect glyph on the app's own brand-blue
 gradient (Colors.swift's ntfsBlue dark/light hexes), matching the drive/arrow motif already used
 throughout ui/prototype.html and StatusIcon.swift's SF Symbol choice.
 

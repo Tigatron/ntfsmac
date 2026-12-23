@@ -32,7 +32,7 @@ if [[ "$*" == "-s info" ]]; then
 elif [[ "$1" == "-a" && "$3" == "-sr" ]]; then
   if [[ "$FAKE_ANCHOR_RULES" == "1" ]]; then
     session="${2##*-}"
-    echo "pass out quick label ntfsmac-${session}-nfs"
+    echo "pass out quick label ntfsgo-${session}-nfs"
   fi
 fi
 exit 0
@@ -58,7 +58,7 @@ write_state() {
   local session="$1" private="$2" route="$3" pf="$4" owned="${5:-0}"
   {
     printf 'schema=1\nsession=%s\nendpoint=172.27.1.2\nsubnet=172.27.1.0/30\n' "$session"
-    printf 'interface=bridge100\nanchor=com.apple/ntfsmac-%s\npf_token=A1B2C3D4\n' "$session"
+    printf 'interface=bridge100\nanchor=com.apple/ntfsgo-%s\npf_token=A1B2C3D4\n' "$session"
     printf 'route_owned=%s\n' "$owned"
     printf 'private_link=%s\nprivate_reason=PRIVATE_VMNET_SOFT\n' "$private"
     printf 'vpn_route=%s\nvpn_route_reason=ROUTE_ALREADY_PRIVATE\n' "$route"
@@ -158,7 +158,7 @@ write_state() {
 
 @test "a tampered anchor is never passed to pfctl" {
   write_state disk2s1 enforced notRequired enforced
-  sed -i '' 's#^anchor=.*#anchor=com.apple/ntfsmac-disk9s9#' "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+  sed -i '' 's#^anchor=.*#anchor=com.apple/ntfsgo-disk9s9#' "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   run "$SCRIPT" disk2s1
   [ "$status" -eq 0 ]
   [ "${lines[2]}" = "security_pf_policy=unknown reason=STATE_INVALID" ]

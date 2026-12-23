@@ -1,5 +1,5 @@
 #!/bin/bash
-# build/make-dmg.sh — wraps build/package-app.sh's dist/ntfsmac.app into an ad-hoc DMG
+# build/make-dmg.sh — wraps build/package-app.sh's dist/NTFSGo.app into an ad-hoc DMG
 # (L4: GUI ships DMG-only, never a Homebrew cask — no notarization, no paid Developer ID).
 #
 # Just hdiutil + a drag-to-Applications layout — nothing here re-signs the .app (that
@@ -19,9 +19,9 @@ set -uo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 
-APP="${NTFSMAC_APP_BUNDLE:-$REPO_ROOT/dist/ntfsmac.app}"
-DMG_OUT="${NTFSMAC_DMG_OUT:-$REPO_ROOT/dist/ntfsmac.dmg}"
-VOLUME_NAME="ntfsmac"
+APP="${NTFSMAC_APP_BUNDLE:-$REPO_ROOT/dist/NTFSGo.app}"
+DMG_OUT="${NTFSMAC_DMG_OUT:-$REPO_ROOT/dist/NTFSGo.dmg}"
+VOLUME_NAME="NTFSGo"
 
 main() {
   if [[ ! -d "$APP" ]]; then
@@ -49,7 +49,7 @@ main() {
 
   # Write the image itself into $stage (off-volume, space-free), not $DMG_OUT directly —
   # see header note on this volume's fsync/finalization quirk.
-  tmp_dmg="$stage/ntfsmac.dmg"
+  tmp_dmg="$stage/NTFSGo.dmg"
 
   if ! hdiutil create -volname "$VOLUME_NAME" -srcfolder "$payload" -ov -format UDZO "$tmp_dmg" 2>&1; then
     echo "make-dmg: HARD-STOP — hdiutil create failed" >&2

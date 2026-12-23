@@ -9,8 +9,8 @@
 # stop duplicating (and risk drifting from) it.
 set -u
 
-RESOLVE_VENDOR_BIN_PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsmac}"
-RESOLVE_VENDOR_BIN_HOMEBREW_OPT_PREFIX="/opt/homebrew/opt/ntfsmac"
+RESOLVE_VENDOR_BIN_PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsgo}"
+RESOLVE_VENDOR_BIN_HOMEBREW_OPT_PREFIX="/opt/homebrew/opt/ntfsgo"
 
 # Same-tree trust (issue #30). Both installers put this file at
 # <prefix>/libexec/ntfsmac/lib/ and the binaries at <prefix>/{bin,libexec}. Under sudo, root is
@@ -36,7 +36,7 @@ fi
 # the self tree are searched — never PATH or the generic homebrew opt prefix.
 resolve_vendor_bin_prefix_list() {
   local effective_uid="${NTFSMAC_EFFECTIVE_UID:-$EUID}"
-  # D8: an explicit NTFSMAC_PREFIX wins; otherwise this script's own install tree comes first, so
+  # An explicit NTFSMAC_PREFIX wins. Otherwise prefer this script's own install tree so
   # the GUI's runtime and a CLI install side by side never run each other's binaries.
   local first="$RESOLVE_VENDOR_BIN_SELF_PREFIX" second="$RESOLVE_VENDOR_BIN_PREFIX"
   if [[ -n "${NTFSMAC_PREFIX:-}" ]]; then

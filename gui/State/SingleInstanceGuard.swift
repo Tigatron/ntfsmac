@@ -8,9 +8,9 @@ public enum SingleInstanceGuardError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .alreadyRunning:
-            return "Another ntfsmac instance is already running."
+            return "Another NTFSGo instance is already running."
         case .unavailable(let reason):
-            return "The ntfsmac instance lock is unavailable: \(reason)"
+            return "The NTFSGo instance lock is unavailable: \(reason)"
         }
     }
 }
@@ -79,7 +79,7 @@ public final class SingleInstanceGuard {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
         return base
-            .appendingPathComponent("ntfsmac", isDirectory: true)
+            .appendingPathComponent("ntfsgo", isDirectory: true)
             .appendingPathComponent("gui-instance.lock", isDirectory: false)
     }
 

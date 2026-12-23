@@ -32,7 +32,7 @@ public enum CLIStagingPhase: Equatable, Sendable {
         switch self {
         case .idle: nil
         case .staging: "setup is still running"
-        case .succeeded: "setup reported success, but ntfsmac wasn't found in \(installPrefix)"
+        case .succeeded: "setup reported success, but ntfsgo wasn't found in \(installPrefix)"
         case .failed(let reason): reason
         }
     }
@@ -129,7 +129,7 @@ public final class CLIAutoStager: ObservableObject {
     /// retrying it asked for the password again and again when the helper refused the app.
     private static let connectionRetryAttempts = 6
 
-    static let unreachableHelperReason = "ntfsmac can't reach its helper. Open Settings and choose Reinstall to set it up again."
+    static let unreachableHelperReason = "NTFSGo can't reach its helper. Open Settings and choose Reinstall to set it up again."
 
     private func attemptStage() async {
         phase = .staging
@@ -140,7 +140,7 @@ public final class CLIAutoStager: ObservableObject {
     private func stageOnce() async -> CLIStagingPhase {
         checker.check()
         guard let resourcesURL = bundleResourcesURL else {
-            return .failed(reason: "ntfsmac.app is missing its bundled setup resources — reinstall the app.")
+            return .failed(reason: "NTFSGo.app is missing its bundled setup resources — reinstall the app.")
         }
 
         let installScriptPath = resourcesURL.appendingPathComponent("cli-src/install.sh").path

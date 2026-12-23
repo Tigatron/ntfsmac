@@ -10,7 +10,7 @@ setup() {
 
 @test "the skip is tied to the audited ZFS-only module archive" {
   # Changing LIBKRUNFW_MODULES_SHA256 means a new kernel: re-read its modules.dep/modules.builtin and
-  # confirm ntfsmac still needs no loadable module before updating this hash (see build/AUDIT.md).
+  # confirm ntfsgo still needs no loadable module before updating this hash (see build/AUDIT.md).
   run grep -x 'LIBKRUNFW_MODULES_SHA256=86ed485e4e46ba265261a55e25c92ea15f6118003fcec95a8bafde8ad39f697f' "$REPO_ROOT/build/sources.lock"
   [ "$status" -eq 0 ]
 }

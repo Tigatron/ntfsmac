@@ -35,7 +35,7 @@ private final class Counter: @unchecked Sendable {
     let backend = SpyBackend()
     let authorizer = OperationAuthorizer(backend: backend, prepare: {})
     let grant = try await authorizer.acquire([.remove, .uninstall])
-    #expect(backend.requested == [["com.khr898.ntfsmac.remove", "com.khr898.ntfsmac.uninstall"]])
+    #expect(backend.requested == [["io.github.tigatron.ntfsgo.remove", "io.github.tigatron.ntfsgo.uninstall"]])
     #expect(grant.externalForm.count == 32)
     grant.release()
     #expect(backend.destroyed == 1)
@@ -88,7 +88,7 @@ private struct SpyAuthorizer: OperationAuthorizing {
 @Test func helperClientDestroysTheAuthorizationWhenTheCallFails() async {
     let backend = SpyBackend()
     let client = HelperClient(
-        machServiceName: "com.khr898.ntfsmac.tests.no-such-helper",
+        machServiceName: "io.github.tigatron.ntfsgo.tests.no-such-helper",
         connectionFactory: { name in
             let connection = NSXPCConnection(machServiceName: name, options: .privileged)
             connection.remoteObjectInterface = makeHelperXPCInterface()
@@ -100,7 +100,7 @@ private struct SpyAuthorizer: OperationAuthorizing {
     _ = try? await client.unmount(target: "disk2s1")
     _ = try? await client.mount(device: "disk2s1", driver: .ntfs3g)
     _ = try? await client.unmountAll(targets: ["disk2s1", "disk3s1"])
-    #expect(backend.requested == [["com.khr898.ntfsmac.unmount"], ["com.khr898.ntfsmac.mount"], ["com.khr898.ntfsmac.unmount"]])
+    #expect(backend.requested == [["io.github.tigatron.ntfsgo.unmount"], ["io.github.tigatron.ntfsgo.mount"], ["io.github.tigatron.ntfsgo.unmount"]])
     #expect(backend.destroyed == 3)
 }
 
@@ -108,7 +108,7 @@ private struct SpyAuthorizer: OperationAuthorizing {
 @Test func helperClientNeverAsksForApprovalForInvalidInput() async {
     let backend = SpyBackend()
     let client = HelperClient(
-        machServiceName: "com.khr898.ntfsmac.tests.no-such-helper",
+        machServiceName: "io.github.tigatron.ntfsgo.tests.no-such-helper",
         connectionFactory: { NSXPCConnection(machServiceName: $0, options: .privileged) },
         authorizer: SpyAuthorizer(backend: backend)
     )

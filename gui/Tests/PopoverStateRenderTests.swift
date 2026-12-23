@@ -62,7 +62,7 @@ private func makeInstalledDependencies() async throws -> (helperInstaller: Helpe
 
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let binPath = dir.appendingPathComponent("ntfsmac").path
+    let binPath = dir.appendingPathComponent("ntfsgo").path
     FileManager.default.createFile(atPath: binPath, contents: Data())
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binPath)
     let checker = CLIInstallChecker(candidatePaths: [binPath], anylinuxfsPaths: [binPath])
@@ -354,7 +354,7 @@ private func renderPopover(
 @MainActor @Test func cliMissingViewRendersProgressStateWithoutCollapsing() async throws {
     let installer = HelperInstaller(service: InstalledService(), staleDetector: CurrentHelper())
     await installer.installIfNeeded()
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/ntfsgo"])
     checker.check()
     #expect(!checker.isInstalled)
 
@@ -375,12 +375,12 @@ private func renderPopover(
 @MainActor @Test func cliMissingViewRendersFailedStagingWithReasonWithoutCollapsing() async throws {
     let installer = HelperInstaller(service: InstalledService(), staleDetector: CurrentHelper())
     await installer.installIfNeeded()
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/ntfsgo"])
     checker.check()
 
     let staging = FakeCLIStaging()
     staging.stubbedResult = CommandResult(output: "helper: refused execution of /tmp/x/install.sh: /private/tmp is not root-owned or is group/world-writable", exitCode: -1)
-    let stager = CLIAutoStager(helper: staging, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    let stager = CLIAutoStager(helper: staging, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"))
     await stager.stageIfNeeded()
     #expect(stager.phase != .staging)
 

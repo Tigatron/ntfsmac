@@ -33,7 +33,7 @@ source "$SCRIPT_DIR/lib/patch-profile-dir.sh"
 source "$SCRIPT_DIR/lib/patch-unicode-paths.sh"
 
 # Same space-free-outside-repo fix as init-rootfs.sh — see build/AUDIT.md.
-CACHE_DIR="${NTFSMAC_ANYLINUXFS_CACHE_DIR:-${TMPDIR:-/tmp}/ntfsmac-build/anylinuxfs-build}"
+CACHE_DIR="${NTFSMAC_ANYLINUXFS_CACHE_DIR:-${TMPDIR:-/tmp}/ntfsgo-build/anylinuxfs-build}"
 BIN_DIR="${NTFSMAC_VENDOR_BIN_DIR:-$REPO_ROOT/vendor/bin}"
 
 # rustup + the aarch64-unknown-linux-musl target are required for vmproxy's cross
@@ -158,7 +158,7 @@ build_anylinuxfs() {
   #      .cargo/config.toml (the submodule itself is never edited — same rule as
   #      patch_vmproxy_mount_tmpfs). If the env override ever stopped winning, the build
   #      would silently fall back to the homebrew dylib; this removes that fallback path.
-  local libblkid_stage="${NTFSMAC_LIBBLKID_STAGE:-${TMPDIR:-/tmp}/ntfsmac-build/libblkid-static}"
+  local libblkid_stage="${NTFSMAC_LIBBLKID_STAGE:-${TMPDIR:-/tmp}/ntfsgo-build/libblkid-static}"
   if [[ ! -f "$libblkid_stage/lib/libblkid.a" ]]; then
     echo "build-all: HARD-STOP — static libblkid.a not found at $libblkid_stage (build-libblkid-static.sh should have run first in main(); check brew install util-linux + gettext)" >&2
     return 1
@@ -252,7 +252,7 @@ run_tests() {
   # found" — the neutralized .cargo/config.toml removed the homebrew fallback deliberately,
   # so the only valid pkg-config path is our stage. vmproxy doesn't link libblkid, so it
   # needs no special env.
-  local libblkid_stage="${NTFSMAC_LIBBLKID_STAGE:-${TMPDIR:-/tmp}/ntfsmac-build/libblkid-static}"
+  local libblkid_stage="${NTFSMAC_LIBBLKID_STAGE:-${TMPDIR:-/tmp}/ntfsgo-build/libblkid-static}"
   echo "build-all: cargo test — anylinuxfs"
   (cd "$CACHE_DIR/anylinuxfs" && \
     PKG_CONFIG_PATH="$libblkid_stage/lib/pkgconfig" \
@@ -266,7 +266,7 @@ run_tests() {
 main() {
   echo "build-all: orchestrating fetch-prebuilt, init-rootfs first"
   "$REPO_ROOT/build/fetch-prebuilt.sh" || { echo "build-all: HARD-STOP — fetch-prebuilt.sh failed" >&2; exit 1; }
-  # gvproxy is no longer built (ntfsmac mounts are vmnet-only); drop a copy an older build left.
+  # gvproxy is no longer built (ntfsgo mounts are vmnet-only); drop a copy an older build left.
   rm -f "$REPO_ROOT/vendor/bin/gvproxy"
   # init-rootfs.sh tolerates the missing vmproxy on this first run by itself (run_init_rootfs);
   # a non-zero exit here is a real failure (digest, pins, cargo/go build, signing).

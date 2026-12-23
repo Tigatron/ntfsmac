@@ -28,7 +28,7 @@ public struct GitHubReleaseCheckService: ReleaseChecking {
     ]
 
     public init(
-        endpointURL: URL = URL(string: "https://api.github.com/repos/khr898/ntfsmac/releases/latest")!,
+        endpointURL: URL = URL(string: "https://api.github.com/repos/Tigatron/ntfsmac/releases/latest")!,
         loader: any HTTPDataLoading = URLSession.shared
     ) {
         self.endpointURL = endpointURL
@@ -52,7 +52,7 @@ public struct GitHubReleaseCheckService: ReleaseChecking {
         var request = URLRequest(url: endpointURL)
         request.httpMethod = "GET"
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("ntfsmac-updater", forHTTPHeaderField: "User-Agent")
+        request.setValue("ntfsgo-updater", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await loader.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -64,18 +64,15 @@ public struct GitHubReleaseCheckService: ReleaseChecking {
 
         let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
 
-        // Locate DMG asset
-        guard let dmgAsset = release.assets.first(where: { $0.name.lowercased().hasSuffix(".dmg") }),
+        // A release may contain images for different products. Only offer this app's image.
+        guard let dmgAsset = release.assets.first(where: { $0.name == "NTFSGo.dmg" }),
               let downloadURL = URL(string: dmgAsset.browser_download_url)
         else {
             throw ReleaseCheckError.missingDMGAsset
         }
 
-        // Locate companion cryptographic signature asset (.dmg.sig, .dmg.minisig, or .sig)
-        let sigAsset = release.assets.first(where: {
-            let lower = $0.name.lowercased()
-            return lower.hasSuffix(".dmg.sig") || lower.hasSuffix(".dmg.minisig") || lower.hasSuffix(".sig")
-        })
+        let signatureNames = ["NTFSGo.dmg.sig", "NTFSGo.dmg.minisig", "NTFSGo.sig"]
+        let sigAsset = release.assets.first { signatureNames.contains($0.name) }
         let sigURL = sigAsset.flatMap { URL(string: $0.browser_download_url) }
 
         // Validate host

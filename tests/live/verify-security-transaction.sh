@@ -3,10 +3,10 @@
 # no device, label, path, address, interface, PID, VPN provider, or PF token is emitted.
 set -euo pipefail
 
-STATE_DIR="${NTFSMAC_LIVE_SECURITY_STATE_DIR:-/var/run/ntfsmac/security}"
+STATE_DIR="${NTFSMAC_LIVE_SECURITY_STATE_DIR:-/var/run/io.github.tigatron.ntfsgo/security}"
 PFCTL_BIN="${NTFSMAC_LIVE_SECURITY_PFCTL_BIN:-/sbin/pfctl}"
 ROUTE_BIN="${NTFSMAC_LIVE_SECURITY_ROUTE_BIN:-/sbin/route}"
-ANYLINUXFS_BIN="${NTFSMAC_LIVE_SECURITY_ANYLINUXFS_BIN:-/usr/local/ntfsmac/bin/anylinuxfs}"
+ANYLINUXFS_BIN="${NTFSMAC_LIVE_SECURITY_ANYLINUXFS_BIN:-/usr/local/ntfsgo/bin/anylinuxfs}"
 
 fail() {
   printf 'verify-security-transaction: FAIL — %s\n' "$1" >&2
@@ -72,7 +72,7 @@ for state_file in "$STATE_DIR"/*.state; do
 
   [[ "$(state_value "$state_file" schema)" == "1" ]] || fail "a session schema is unsupported"
   [[ "$(state_value "$state_file" session)" == "$session" ]] || fail "a session owner is inconsistent"
-  [[ "$anchor" == "com.apple/ntfsmac-$session" ]] || fail "an anchor owner is malformed"
+  [[ "$anchor" == "com.apple/ntfsgo-$session" ]] || fail "an anchor owner is malformed"
   [[ "$token" =~ ^[[:xdigit:]]+$ ]] || fail "a PF enable token is missing"
   valid_vmnet_endpoint "$endpoint" || fail "a session endpoint is outside the vmnet pool"
   [[ "$interface" =~ ^bridge[0-9]+$ ]] || fail "a session interface is not a bridge"
@@ -87,11 +87,11 @@ for state_file in "$STATE_DIR"/*.state; do
     anchor_rules="$("$PFCTL_BIN" -a "$anchor" -sr 2>/dev/null)" \
       || fail "a session anchor cannot be inspected"
   fi
-  grep -Eq "label[[:space:]]+\\\"?ntfsmac-${session}-nfs\\\"?([[:space:]]|$)" <<< "$anchor_rules" \
+  grep -Eq "label[[:space:]]+\\\"?ntfsgo-${session}-nfs\\\"?([[:space:]]|$)" <<< "$anchor_rules" \
     || fail "a session NFS allow policy is not measurably loaded"
-  grep -Eq "label[[:space:]]+\\\"?ntfsmac-${session}-egress-block\\\"?([[:space:]]|$)" <<< "$anchor_rules" \
+  grep -Eq "label[[:space:]]+\\\"?ntfsgo-${session}-egress-block\\\"?([[:space:]]|$)" <<< "$anchor_rules" \
     || fail "a session egress block policy is not measurably loaded"
-  grep -Eq "label[[:space:]]+\\\"?ntfsmac-${session}-ingress-block\\\"?([[:space:]]|$)" <<< "$anchor_rules" \
+  grep -Eq "label[[:space:]]+\\\"?ntfsgo-${session}-ingress-block\\\"?([[:space:]]|$)" <<< "$anchor_rules" \
     || fail "a session ingress block policy is not measurably loaded"
 
   route_interface="${NTFSMAC_LIVE_SECURITY_ROUTE_INTERFACE_OVERRIDE-}"

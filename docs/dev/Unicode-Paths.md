@@ -1,6 +1,6 @@
 # Unicode Volume Labels and Mount Paths
 
-This note documents how `ntfsmac` handles non-ASCII volume labels, spaces, parentheses, percent
+This note documents how `ntfsgo` handles non-ASCII volume labels, spaces, parentheses, percent
 sequences (`%20`), and literal backslash sequences (`\040`, `\134`) across the host `anylinuxfs`
 build, CLI wrappers, and Swift GUI.
 
@@ -19,10 +19,10 @@ build, CLI wrappers, and Swift GUI.
      client can fail on non-ASCII export paths
      ([anylinuxfs#84](https://github.com/nohajc/anylinuxfs/issues/84)), `vmproxy` parses the
      positional export name via `clap` (so a leading `-` such as `-DATA` or `--docs` would be
-     rejected as an unknown flag), and `ntfsmac` reserves the `ntfsmac-` export prefix
+     rejected as an unknown flag), and `ntfsgo` reserves the `ntfsgo-` export prefix
      (case-insensitively) for internal per-device export aliases. For verified BSD disk sources
      whose volume label or custom mount basename is not safe single-component ASCII outside that
-     reserved prefix, the guest exports `/mnt/ntfsmac-<diskNsM>` while the macOS mount point
+     reserved prefix, the guest exports `/mnt/ntfsgo-<diskNsM>` while the macOS mount point
      keeps the literal volume label or user-supplied path. Unsafe labels (empty, `.`, `..`,
      `-..`, `/`, `\`, `:`, Unicode `Cc` control characters) fall back to the BSD disk identifier
      while preserving format scalars such as `U+200D` ZWJ inside emoji labels.
@@ -40,7 +40,7 @@ build, CLI wrappers, and Swift GUI.
      at build-copy time only and must run after `build/lib/patch-unplug-watch.sh` (reusing
      `ntfsmac_source_bsd_name`). Generic upstreamable fixes (`diskutil/mod.rs`,
      `diskutil/darwin.rs`, `fsutil.rs`, literal argv/unmount propagation) can be dropped once
-     landed in a future audited `anylinuxfs` pin; the ntfsmac-specific ASCII guest export alias
+     landed in a future audited `anylinuxfs` pin; the ntfsgo-specific ASCII guest export alias
      (`cmd_mount.rs`, `settings.rs`, `vm.rs`) stays until upstream handles non-ASCII macOS NFS
      exports and leading-hyphen mount names natively.
    - **Unchanged boundaries**: `vendor/src/anylinuxfs` remains at the pinned commit in
@@ -67,11 +67,11 @@ build, CLI wrappers, and Swift GUI.
      require valid `/mnt/<name>` exports (no empty `/mnt/` or `.`/`..` traversal segments) for
      both `.local` and strict no-leading-zero `172.16.0.0/12` vmnet fallback IPs (and valid
      `/export/<name>` or `/mnt/<name>` for legacy `192.168.127.2`), enforce matching
-     `ntfsmac-<dev>` export aliases (case-insensitively) on `.local` sources, and validate
+     `ntfsgo-<dev>` export aliases (case-insensitively) on `.local` sources, and validate
      `/Volumes/` targets component-by-component so legitimate consecutive dots (`Photo..2026`)
      work while `.` / `..` traversal components fail closed. `cli/commands/diagnose.sh`,
      `tests/live/verify-nfs-transport.sh`, and `cli/lib/security-transaction.sh` share this
-     strict IPv4 and export-shape validation; raw-IP `ntfsmac-<dev>` alias agreement is checked
+     strict IPv4 and export-shape validation; raw-IP `ntfsgo-<dev>` alias agreement is checked
      against the resolved session/status device in `security-transaction.sh`, `unmount.sh`, and
      the Swift GUI (`diagnose.sh` and `verify-nfs-transport.sh` inspect `mount`/`nfsstat`
      without querying `anylinuxfs status`).
@@ -86,15 +86,15 @@ build, CLI wrappers, and Swift GUI.
      lookup, reverse lookup, and `security_reconcile` (which aborts with `STATUS_INVALID`
      without teardown on invalid snapshots, and direct `unmount.sh` surfaces incomplete
      reconciliation as a non-fatal warning on stderr), verifies `.local` / vmnet `/mnt/<name>`
-     source and session `ntfsmac-<dev>` export ownership, and ensures every rejection,
+     source and session `ntfsgo-<dev>` export ownership, and ensures every rejection,
      unmeasured branch, or direct premount abort explicitly releases any pre-acquired
      `SECURITY_PREPARED_*` PF token and VPN bypass route (or persists retryable `notEnforced` /
      `PREMOUNT_CLEANUP_PENDING` state that `security-status.sh` preserves on read-back).
-   - Interactive `ntfsmac unmount` takes one raw `mount` snapshot and one pre-prompt
+   - Interactive `ntfsgo unmount` takes one raw `mount` snapshot and one pre-prompt
      `anylinuxfs status` snapshot (validated once per snapshot) for all vmnet candidates
      (`.local` and raw `172.16/12` IPs), fails closed on non-zero `status` exit or truncated/
      malformed `/Volumes/` NFS lines, excludes unrelated third-party NAS mounts and unconfirmed
-     raw-IP mounts (even when carrying an `ntfsmac-<dev>` export name) whenever active status
+     raw-IP mounts (even when carrying an `ntfsgo-<dev>` export name) whenever active status
      rows exist, checks exact, octal-escaped, canonical `UTF-8-MAC`, space-in-export NAS, and
      parent/child sub-mount overlaps via `ntfsmac_paths_overlap`, binds confirmed mounts to
      their BSD device ID, unconditionally re-verifies the mount table and `status` after user
@@ -113,11 +113,11 @@ build, CLI wrappers, and Swift GUI.
      re-decoding literal `\040` backslashes, and `NativeMountTableReader.readNFSResult()` surfaces
      `getmntinfo` failures as `MOUNT_STATE_SOURCE_UNAVAILABLE` rather than a silent empty table.
    - `RealMountSnapshotProvider` distinguishes `.local` device sources (requiring valid
-     `/mnt/<name>` exports and non-conflicting `ntfsmac-<dev>` aliases), strict `172.16.0.0/12`
-     vmnet `/mnt/<name>` fallback sources (carrying an optional `ntfsmac-<dev>` export device),
+     `/mnt/<name>` exports and non-conflicting `ntfsgo-<dev>` aliases), strict `172.16.0.0/12`
+     vmnet `/mnt/<name>` fallback sources (carrying an optional `ntfsgo-<dev>` export device),
      and third-party NAS or malformed `.local` sources. Positive pairing requires exact raw UTF-8
-     byte equality and a compatible ntfsmac source (never a third-party NAS, non-`/mnt/`
-     `172.16/12` export, or mismatched `ntfsmac-<dev>` alias), while Unicode NFC canonical
+     byte equality and a compatible ntfsgo source (never a third-party NAS, non-`/mnt/`
+     `172.16/12` export, or mismatched `ntfsgo-<dev>` alias), while Unicode NFC canonical
      equivalence is used negatively to detect NFC/NFD conflicts across `.local`, raw-IP, and
      third-party entries. Conflicts collapse to one row per device marked `isAmbiguous = true`
      with `warningCode = "MOUNT_STATE_AMBIGUOUS"` so `MountController` keeps the row unverified
@@ -131,7 +131,7 @@ build, CLI wrappers, and Swift GUI.
 
 NTFS permits up to 255 UTF-16 code units per filename component, whereas Linux VFS enforces
 `NAME_MAX = 255` **UTF-8 bytes** per component (85 three-byte CJK characters = 255 bytes; 86 =
-258 bytes; 63 four-byte emoji = 252 bytes; 64 = 256 bytes). Because `ntfsmac` exports NTFS
+258 bytes; 63 four-byte emoji = 252 bytes; 64 = 256 bytes). Because `ntfsgo` exports NTFS
 through a Linux microVM over NFSv3:
 
 - Live verification on Apple Silicon macOS against physical NTFS hardware (`ntfs-3g` over
@@ -145,6 +145,8 @@ through a Linux microVM over NFSv3:
   truncation is suspected.
 
 ## Verification scope
+
+The results below describe the inherited `pr/unicode-paths` work. Commands and aliases use the fork’s current spelling. Re-run the live checks on test hardware before claiming them for a new build.
 
 - **Verified locally (automated host gates)**:
   - `shellcheck -S warning` across all `*.sh` and `*.command` scripts (excluding `vendor/src/`,
@@ -168,13 +170,13 @@ through a Linux microVM over NFSv3:
     restoring the native macOS read-only mount with unchanged root directory entries afterward):
     - Drive detection (`anylinuxfs list`, `list_mountable_drives`, `fs_type_for_device`, and
       `mount-table.sh` parsing) preserves the Chinese volume label.
-    - Privileged live mounts across four configurations: `ntfsmac mount --read-only` (`ntfs-3g`),
-      read-write `ntfsmac mount` (`ntfs-3g`), a custom mount point containing Chinese characters,
-      spaces, ` on `, parentheses, and `%20`, and opt-in `ntfsmac mount --fs-driver ntfs3
+    - Privileged live mounts across four configurations: `ntfsgo mount --read-only` (`ntfs-3g`),
+      read-write `ntfsgo mount` (`ntfs-3g`), a custom mount point containing Chinese characters,
+      spaces, ` on `, parentheses, and `%20`, and opt-in `ntfsgo mount --fs-driver ntfs3
       --read-only` (`iocharset=utf8`).
-    - In every mounted state: `mount -t nfs` exports `/mnt/ntfsmac-<dev>` while preserving the
+    - In every mounted state: `mount -t nfs` exports `/mnt/ntfsgo-<dev>` while preserving the
       literal UTF-8 mount point; `tests/live/verify-nfs-transport.sh` and
-      `tests/live/verify-security-transaction.sh` pass; `ntfsmac diagnose --json` (both
+      `tests/live/verify-security-transaction.sh` pass; `ntfsgo diagnose --json` (both
       unprivileged user and root) reports `healthy: true`, `expected_vmnet`, and enforced
       security sessions with zero volume-label or mount-path leaks; and a Swift harness linked
       against `NtfsmacGUI`/`HelperShared` confirms `NativeMountTableReader` (`getmntinfo(3)`),
@@ -186,9 +188,9 @@ through a Linux microVM over NFSv3:
       Unicode rename verification; 85-CJK (255-byte) creation succeeds while 86-CJK (258-byte)
       creation fails with `ENAMETOOLONG` (`errno=63`); read-only mounts refuse writes under both
       `ntfs-3g` and `ntfs3`.
-    - Teardown paths: interactive picker (`ntfsmac unmount`) for both default and custom Unicode
-      mount points, direct BSD device ID (`ntfsmac unmount <dev>`), and direct Unicode mount
-      point (`ntfsmac unmount <path>`), each leaving zero NFS mounts, PF anchors, security state
+    - Teardown paths: interactive picker (`ntfsgo unmount`) for both default and custom Unicode
+      mount points, direct BSD device ID (`ntfsgo unmount <dev>`), and direct Unicode mount
+      point (`ntfsgo unmount <path>`), each leaving zero NFS mounts, PF anchors, security state
       files, or active `vmnet-helper` processes.
 - **Configured in CI (`.github/workflows/ci.yml`), not yet executed locally**:
   - Full `tests/run-all.sh` run, including `tests/build/build-all.bats` (which cross-compiles

@@ -29,7 +29,7 @@ SH
 printf '%s\n' "$NTFSMAC_SECURITY_MOUNT_OUTPUT"
 SH
   chmod +x "$WORK/bin/"*
-  SERVER='disk7s2.local:/mnt/ntfsmac-disk7s2'
+  SERVER='disk7s2.local:/mnt/ntfsgo-disk7s2'
   POINT='/Volumes/照片 (nfs 备份)/中文 from 春季 on 相机 100% 📷%20'
   CURRENT='  -- Current mount parameters:
      NFS parameters: vers=3,tcp,soft,port=2049'
@@ -255,7 +255,7 @@ $NTFSMAC_SECURITY_NFSSTAT_OUTPUT"
 ambiguous_menu() {
   run "$ROOT/cli/commands/unmount.sh" <<< '1'
   [ "$status" -ne 0 ]
-  [[ "$output" == *'ambiguous mount path'* && "$output" == *'ntfsmac unmount diskNsM'* && "$output" != *'currently mounted:'* ]]
+  [[ "$output" == *'ambiguous mount path'* && "$output" == *'ntfsgo unmount diskNsM'* && "$output" != *'currently mounted:'* ]]
   [ ! -e "$ARGS" ]
 }
 
@@ -290,7 +290,7 @@ ambiguous_menu() {
 
 @test "Unicode picker: identical ordinary mount names on two devices are never auto-selected" {
   export NTFSMAC_SECURITY_MOUNT_OUTPUT="$NTFSMAC_SECURITY_MOUNT_OUTPUT
-disk8.local:/mnt/ntfsmac-disk8 on $POINT (nfs, nodev, soft)"
+disk8.local:/mnt/ntfsgo-disk8 on $POINT (nfs, nodev, soft)"
   ambiguous_menu
 }
 
@@ -312,7 +312,7 @@ fi
 SH
   run "$ROOT/cli/commands/unmount.sh" <<< '1'
   [ "$status" -ne 0 ]
-  [[ "$output" == *'ambiguous mount path'* && "$output" == *'ntfsmac unmount diskNsM'* && "$output" == *'currently mounted:'* ]]
+  [[ "$output" == *'ambiguous mount path'* && "$output" == *'ntfsgo unmount diskNsM'* && "$output" == *'currently mounted:'* ]]
   [ -e "$ARGS.checked" ]
   [ ! -e "$ARGS" ]
 }
@@ -339,7 +339,7 @@ SH
 
 @test "Unicode picker: ordinary Chinese mount fails closed if device swaps while menu is open" {
   local path='/Volumes/普通 资料'
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on $path (nfs, nodev, nosuid)"
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsgo-disk8 on $path (nfs, nodev, nosuid)"
   unset NTFSMAC_SECURITY_STATUS_OUTPUT
   cat > "$NTFSMAC_ANYLINUXFS_BIN" <<'SH'
 #!/bin/bash
@@ -367,10 +367,10 @@ SH
   cat > "$WORK/bin/mount" <<'SH'
 #!/bin/bash
 if [[ -f "$ARGS.mounted" ]]; then
-  printf '%s\n' 'disk9.local:/mnt/ntfsmac-disk9 on /Volumes/普通 资料 (nfs, nodev, nosuid)'
+  printf '%s\n' 'disk9.local:/mnt/ntfsgo-disk9 on /Volumes/普通 资料 (nfs, nodev, nosuid)'
 else
   : > "$ARGS.mounted"
-  printf '%s\n' 'disk8.local:/mnt/ntfsmac-disk8 on /Volumes/普通 资料 (nfs, nodev, nosuid)'
+  printf '%s\n' 'disk8.local:/mnt/ntfsgo-disk8 on /Volumes/普通 资料 (nfs, nodev, nosuid)'
 fi
 SH
   chmod +x "$WORK/bin/mount"
@@ -388,7 +388,7 @@ SH
   [[ "$output" == *'nothing is currently mounted'* ]]
   [ ! -e "$ARGS" ]
 
-  # Alongside a real ntfsmac mount at a different path, only the ntfsmac drive appears.
+  # Alongside a real ntfsgo mount at a different path, only the ntfsgo drive appears.
   export NTFSMAC_SECURITY_MOUNT_OUTPUT="$SERVER on $POINT (nfs, nodev, nosuid)"$'\n''nas.example:/share on /Volumes/Office Share (nfs, soft)'
   run "$ROOT/cli/commands/unmount.sh" <<< '1'
   [ "$status" -eq 0 ]
@@ -398,13 +398,13 @@ SH
 
 @test "Unicode picker: two devices claiming the same ordinary path in status fail closed before prompting" {
   local path='/Volumes/普通 资料'
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on $path (nfs, nodev, nosuid)"
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsgo-disk8 on $path (nfs, nodev, nosuid)"
   export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk8 on $path (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]
 /dev/disk9 on $path (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]"
   ambiguous_menu
 }
 
-@test "Unicode picker: unrelated octal-escaped NAS mount does not block ntfsmac mounts" {
+@test "Unicode picker: unrelated octal-escaped NAS mount does not block ntfsgo mounts" {
   local ntfsmac_line="$SERVER on $POINT (nfs, nodev, nosuid)"
   local nas_line='nas.example:/share on /Volumes/NAS\040Share (nfs, soft)'
   export NTFSMAC_SECURITY_MOUNT_OUTPUT="$ntfsmac_line"$'\n'"$nas_line"
@@ -469,7 +469,7 @@ SH
 #!/bin/bash
 if [[ -f "$ARGS.mounted" ]]; then
   printf '%s\n' '172.27.1.2:/mnt/Test on /Volumes/普通 资料 (nfs, nodev, nosuid)'
-  printf '%s\n' 'disk9.local:/mnt/ntfsmac-disk9 on /Volumes/另一处 (nfs, nodev, nosuid)'
+  printf '%s\n' 'disk9.local:/mnt/ntfsgo-disk9 on /Volumes/另一处 (nfs, nodev, nosuid)'
 else
   : > "$ARGS.mounted"
   printf '%s\n' '172.27.1.2:/mnt/Test on /Volumes/普通 资料 (nfs, nodev, nosuid)'
@@ -485,7 +485,7 @@ SH
 @test "Unicode picker: raw-IP and .local mounts coexist cleanly when both are valid in status" {
   unset NTFSMAC_SECURITY_STATUS_OUTPUT
   export NTFSMAC_SECURITY_MOUNT_OUTPUT="172.27.1.2:/mnt/Alpha on /Volumes/甲盘 (nfs, nodev, nosuid)
-disk9.local:/mnt/ntfsmac-disk9 on /Volumes/乙盘 (nfs, nodev, nosuid)"
+disk9.local:/mnt/ntfsgo-disk9 on /Volumes/乙盘 (nfs, nodev, nosuid)"
   cat > "$NTFSMAC_ANYLINUXFS_BIN" <<'SH'
 #!/bin/bash
 if [[ "$1" == status ]]; then
@@ -516,7 +516,7 @@ SH
   export NTFSMAC_SECURITY_MOUNT_OUTPUT='172.27.1.2:/mnt/Test on /Volumes/测试 (nfs, nodev, nosuid)'
   ambiguous_menu
 
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT='disk8.local:/mnt/ntfsmac-disk8 on /Volumes/测试 (nfs, nodev, nosuid)'
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT='disk8.local:/mnt/ntfsgo-disk8 on /Volumes/测试 (nfs, nodev, nosuid)'
   ambiguous_menu
 }
 
@@ -540,7 +540,7 @@ printf '%s\n' "$@" > "$ARGS"
 SH
   chmod +x "$NTFSMAC_ANYLINUXFS_BIN"
   mkdir -p "$NTFSMAC_SECURITY_STATE_DIR"
-  printf 'schema=1\nsession=disk9\nendpoint=172.27.1.2\ninterface=bridge100\nanchor=com.apple/ntfsmac-disk9\npf_token=tok9\nroute_owned=0\n' \
+  printf 'schema=1\nsession=disk9\nendpoint=172.27.1.2\ninterface=bridge100\nanchor=com.apple/ntfsgo-disk9\npf_token=tok9\nroute_owned=0\n' \
     > "$NTFSMAC_SECURITY_STATE_DIR/disk9.state"
 
   run "$ROOT/cli/commands/unmount.sh" <<< '1'
@@ -557,17 +557,17 @@ SH
   local nfd=$'/Volumes/cafe\xcc\x81'
 
   # NAS export name containing spaces at the same mount point
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on /Volumes/备份 (nfs, soft)
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsgo-disk8 on /Volumes/备份 (nfs, soft)
 nas.example:/My Share on /Volumes/备份 (nfs, soft)"
   ambiguous_menu
 
   # NFC vs NFD colliding third-party NAS
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on $nfc (nfs, soft)
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsgo-disk8 on $nfc (nfs, soft)
 nas.example:/share on $nfd (nfs, soft)"
   ambiguous_menu
 
   # Foreign NAS mounted in a child subdirectory (recursive unmount safety)
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on /Volumes/备份 (nfs, soft)
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsgo-disk8 on /Volumes/备份 (nfs, soft)
 nas.example:/share on /Volumes/备份/子目录 (nfs, soft)"
   ambiguous_menu
 
@@ -607,8 +607,8 @@ nas.example:/share on /Volumes/备份/子目录 (nfs, soft)"
     'disk9.local:share' \
     'disk9.local:2000:/mnt/Test' \
     '172.20.0.42:/Office' \
-    '172.23.0.2:/mnt/ntfsmac-disk9' \
-    'disk8.local:/mnt/ntfsmac-disk9'; do
+    '172.23.0.2:/mnt/ntfsgo-disk9' \
+    'disk8.local:/mnt/ntfsgo-disk9'; do
     export NTFSMAC_SECURITY_MOUNT_OUTPUT="$bad_src on /Volumes/主盘 (nfs, nodev, nosuid)"
     export NTFSMAC_SECURITY_NFSSTAT_OUTPUT="/Volumes/主盘 from $bad_src
 $CURRENT"
@@ -650,9 +650,9 @@ $CURRENT"
   done
 }
 
-@test "Unicode picker: unconfirmed raw IP with ntfsmac alias is excluded whenever active status exists (pre- and post-selection)" {
-  # Solo unconfirmed raw IP with ntfsmac-disk9 alias while disk8 is active -> never listed
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="172.27.1.2:/mnt/ntfsmac-disk9 on /Volumes/假盘 (nfs, nodev, nosuid)"
+@test "Unicode picker: unconfirmed raw IP with ntfsgo alias is excluded whenever active status exists (pre- and post-selection)" {
+  # Solo unconfirmed raw IP with ntfsgo-disk9 alias while disk8 is active -> never listed
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="172.27.1.2:/mnt/ntfsgo-disk9 on /Volumes/假盘 (nfs, nodev, nosuid)"
   export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk8 on /Volumes/甲盘 (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]"
   run "$ROOT/cli/commands/unmount.sh" <<< '1'
   [ "$status" -ne 0 ]
@@ -660,8 +660,8 @@ $CURRENT"
   [ ! -e "$ARGS" ]
 
   # Alongside confirmed disk8 -> only disk8 appears in menu, selecting 1 unmounts /dev/disk8
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on /Volumes/甲盘 (nfs, nodev, nosuid)
-172.27.1.2:/mnt/ntfsmac-disk9 on /Volumes/假盘 (nfs, nodev, nosuid)"
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsgo-disk8 on /Volumes/甲盘 (nfs, nodev, nosuid)
+172.27.1.2:/mnt/ntfsgo-disk9 on /Volumes/假盘 (nfs, nodev, nosuid)"
   run "$ROOT/cli/commands/unmount.sh" <<< '1'
   [ "$status" -eq 0 ]
   [[ "$output" == *'/Volumes/甲盘'* && "$output" != *'/Volumes/假盘'* ]]
@@ -669,13 +669,13 @@ $CURRENT"
 
   # Raw IP with mismatched alias at a confirmed status path -> fails closed
   rm -f "$ARGS"
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="172.27.1.2:/mnt/ntfsmac-disk9 on /Volumes/甲盘 (nfs, nodev, nosuid)"
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="172.27.1.2:/mnt/ntfsgo-disk9 on /Volumes/甲盘 (nfs, nodev, nosuid)"
   export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk8 on /Volumes/甲盘 (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]"
   ambiguous_menu
 
   # Post-selection: status starts empty (raw IP shown as path target), then active disk8 appears -> fails closed
   unset NTFSMAC_SECURITY_STATUS_OUTPUT
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT="172.27.1.2:/mnt/ntfsmac-disk9 on /Volumes/假盘 (nfs, nodev, nosuid)"
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT="172.27.1.2:/mnt/ntfsgo-disk9 on /Volumes/假盘 (nfs, nodev, nosuid)"
   cat > "$NTFSMAC_ANYLINUXFS_BIN" <<'SH'
 #!/bin/bash
 if [[ "$1" == status ]]; then
@@ -714,7 +714,7 @@ SH
     ambiguous_menu
 
     # 3) Truncated NFS line alongside a valid candidate also fails closed before prompting
-    export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk7s2.local:/mnt/ntfsmac-disk7s2 on /Volumes/正常盘 (nfs, soft)
+    export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk7s2.local:/mnt/ntfsgo-disk7s2 on /Volumes/正常盘 (nfs, soft)
 $malformed"
     export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk7s2 on /Volumes/正常盘 (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]"
     ambiguous_menu
@@ -731,16 +731,16 @@ SH
   export NTFSMAC_RAW_MOUNT_NO_NL='nas.example:/share on /Volumes/甲盘/子盘 (nfs, soft'
   ambiguous_menu
 
-  export NTFSMAC_RAW_MOUNT_NO_NL=$'disk8.local:/mnt/ntfsmac-disk8 on /Volumes/甲盘 (nfs, soft)\nnas.example:/share on /Volumes/甲盘/子盘 (nfs, soft'
+  export NTFSMAC_RAW_MOUNT_NO_NL=$'disk8.local:/mnt/ntfsgo-disk8 on /Volumes/甲盘 (nfs, soft)\nnas.example:/share on /Volumes/甲盘/子盘 (nfs, soft'
   ambiguous_menu
 
   cat > "$WORK/bin/mount" <<'SH'
 #!/bin/bash
 if [[ -f "$ARGS.post_nonl" ]]; then
-  printf '%s' $'disk8.local:/mnt/ntfsmac-disk8 on /Volumes/甲盘 (nfs, soft)\nnas.example:/share on /Volumes/甲盘/子盘 (nfs, soft'
+  printf '%s' $'disk8.local:/mnt/ntfsgo-disk8 on /Volumes/甲盘 (nfs, soft)\nnas.example:/share on /Volumes/甲盘/子盘 (nfs, soft'
 else
   : > "$ARGS.post_nonl"
-  printf '%s\n' 'disk8.local:/mnt/ntfsmac-disk8 on /Volumes/甲盘 (nfs, soft)'
+  printf '%s\n' 'disk8.local:/mnt/ntfsgo-disk8 on /Volumes/甲盘 (nfs, soft)'
 fi
 SH
   chmod +x "$WORK/bin/mount"
@@ -752,7 +752,7 @@ SH
   # 4) Truncated NFS line appearing after prompt (while menu is open) fails closed
   cat > "$WORK/bin/mount" <<'SH'
 #!/bin/bash
-printf '%s\n' 'disk7s2.local:/mnt/ntfsmac-disk7s2 on /Volumes/正常盘 (nfs, soft)'
+printf '%s\n' 'disk7s2.local:/mnt/ntfsgo-disk7s2 on /Volumes/正常盘 (nfs, soft)'
 if [[ -f "$ARGS.post" ]]; then
   printf '%s\n' 'disk8.local:/mnt/Test on /Volumes/分区 (nfs, soft'
 else
@@ -774,7 +774,7 @@ SH
   chmod +x "$WORK/bin/mount"
   export NTFSMAC_SECURITY_MOUNT_OUTPUT="/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse)
 /dev/disk5s1 on /Volumes/My (nfs) Backup (apfs, local)
-disk7s2.local:/mnt/ntfsmac-disk7s2 on /Volumes/正常盘 (nfs, soft)"
+disk7s2.local:/mnt/ntfsgo-disk7s2 on /Volumes/正常盘 (nfs, soft)"
   run "$ROOT/cli/commands/unmount.sh" <<< '1'
   [ "$status" -eq 0 ]
   [ "$(sed -n '2p' "$ARGS")" = "/dev/disk7s2" ]
@@ -806,8 +806,8 @@ disk8.local:/mnt/Normal on /Volumes/Normal (nfs, nodev, nosuid)"
     [ ! -e "$ARGS" ]
 
     export NTFSMAC_SECURITY_STATUS_OUTPUT="/dev/disk8 on $bad_path (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]"
-    export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on $bad_path (nfs, soft)"
-    export NTFSMAC_SECURITY_NFSSTAT_OUTPUT="$bad_path from disk8.local:/mnt/ntfsmac-disk8
+    export NTFSMAC_SECURITY_MOUNT_OUTPUT="disk8.local:/mnt/ntfsgo-disk8 on $bad_path (nfs, soft)"
+    export NTFSMAC_SECURITY_NFSSTAT_OUTPUT="$bad_path from disk8.local:/mnt/ntfsgo-disk8
 $CURRENT"
     export NTFSMAC_SECURITY_RESOLVED_IP_OVERRIDE=172.27.1.2
     export NTFSMAC_SECURITY_BRIDGE_INTERFACE_OVERRIDE=bridge100
@@ -836,19 +836,19 @@ $CURRENT"
     run bash -c 'source "$1/cli/lib/security-transaction.sh"; security_status_validate_bijection "$2"' _ "$ROOT" "$bad_status"
     [ "$status" -ne 0 ]
 
-    export NTFSMAC_SECURITY_MOUNT_OUTPUT='172.27.1.2:/mnt/ntfsmac-disk9 on /Volumes/假盘 (nfs, soft)'
+    export NTFSMAC_SECURITY_MOUNT_OUTPUT='172.27.1.2:/mnt/ntfsgo-disk9 on /Volumes/假盘 (nfs, soft)'
     export NTFSMAC_SECURITY_STATUS_OUTPUT="$bad_status"
     ambiguous_menu
   done
 
   # Valid disk8 row followed by truncated /dev/disk9 fails global validation -> fails closed
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT='disk8.local:/mnt/ntfsmac-disk8 on /Volumes/甲盘 (nfs, soft)'
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT='disk8.local:/mnt/ntfsgo-disk8 on /Volumes/甲盘 (nfs, soft)'
   export NTFSMAC_SECURITY_STATUS_OUTPUT=$'/dev/disk8 on /Volumes/甲盘 (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]\n/dev/disk9'
   ambiguous_menu
 
   # Empty pre-prompt status turning into truncated `/dev/disk8 on` post-selection fails closed
   unset NTFSMAC_SECURITY_STATUS_OUTPUT
-  export NTFSMAC_SECURITY_MOUNT_OUTPUT='172.27.1.2:/mnt/ntfsmac-disk9 on /Volumes/假盘 (nfs, soft)'
+  export NTFSMAC_SECURITY_MOUNT_OUTPUT='172.27.1.2:/mnt/ntfsgo-disk9 on /Volumes/假盘 (nfs, soft)'
   cat > "$NTFSMAC_ANYLINUXFS_BIN" <<'SH'
 #!/bin/bash
 if [[ "$1" == status ]]; then
@@ -879,19 +879,19 @@ SH
   # Table rows: source | owned_vmnet(0=pass,1=fail) | diagnose_expected | transport_rc(0/1) | security_private_expected
   local row src want_owned want_diag want_trans want_sec
   for row in \
-    'disk8.local:/mnt/ntfsmac-disk8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
-    'disk8.local:/mnt/NTFSMAC-DISK8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
-    'DISK8.local:/mnt/NTFSMAC-DISK8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
-    'disk8.LOCAL:/mnt/NTFSMAC-DISK8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
+    'disk8.local:/mnt/ntfsgo-disk8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
+    'disk8.local:/mnt/NTFSGO-DISK8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
+    'DISK8.local:/mnt/NTFSGO-DISK8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
+    'disk8.LOCAL:/mnt/NTFSGO-DISK8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
     'disk8.local:/mnt/Test|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
-    '172.27.1.2:/mnt/ntfsmac-disk8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
+    '172.27.1.2:/mnt/ntfsgo-disk8|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
     '172.27.1.2:/mnt/Test|0|expected_vmnet|0|PRIVATE_VMNET_SOFT' \
-    'disk8.local:/mnt/ntfsmac-disk9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
-    'disk8.local:/mnt/NTFSMAC-disk9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
-    'disk8.local:/mnt/NTFSMAC-DISK9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
-    'disk8.local:/mnt/NtFsMaC-Disk9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
-    'disk8.local:/mnt/ntfsmac-disk9S2|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
-    'DISK8.LOCAL:/mnt/NTFSMAC-DISK9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
+    'disk8.local:/mnt/ntfsgo-disk9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
+    'disk8.local:/mnt/NTFSGO-disk9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
+    'disk8.local:/mnt/NTFSGO-DISK9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
+    'disk8.local:/mnt/NtFsGo-Disk9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
+    'disk8.local:/mnt/ntfsgo-disk9S2|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
+    'DISK8.LOCAL:/mnt/NTFSGO-DISK9|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
     'disk8.local:/share|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
     'disk8.local:/mnt/|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
     'disk8.local:/mnt/..|1|unverified|1|PRIVATE_LINK_UNRESOLVED' \
@@ -937,10 +937,10 @@ $CURRENT"
   # Mismatched raw-IP aliases (including mixed-case device names) are rejected by security-transaction for disk8
   local raw_bad
   for raw_bad in \
-    '172.27.1.2:/mnt/ntfsmac-disk9' \
-    '172.27.1.2:/mnt/NTFSMAC-DISK9' \
-    '172.27.1.2:/mnt/NtFsMaC-Disk9' \
-    '172.27.1.2:/mnt/ntfsmac-disk9S2'; do
+    '172.27.1.2:/mnt/ntfsgo-disk9' \
+    '172.27.1.2:/mnt/NTFSGO-DISK9' \
+    '172.27.1.2:/mnt/NtFsGo-Disk9' \
+    '172.27.1.2:/mnt/ntfsgo-disk9S2'; do
     export NTFSMAC_SECURITY_MOUNT_OUTPUT="$raw_bad on $mp (nfs, nodev, nosuid)"
     export NTFSMAC_SECURITY_NFSSTAT_OUTPUT="$mp from $raw_bad
 $CURRENT"
@@ -986,7 +986,7 @@ SH
     '/dev/disk7s2 on /Volumes/相片 2026 (春季) (ntfs-3g, mounted by test) VM[cpus: 2'; do
     rm -f "$pf_log" "$route_log" "$ARGS" "$ARGS.reconcile_seen"
     mkdir -p "$NTFSMAC_SECURITY_STATE_DIR"
-    printf 'schema=1\nsession=disk8\nendpoint=172.27.1.2\nsubnet=172.27.1.0/30\ninterface=bridge100\nanchor=com.apple/ntfsmac-disk8\npf_token=aabbcc88\nroute_owned=1\nprivate_link=enforced\nprivate_reason=PRIVATE_VMNET_SOFT\nvpn_route=enforced\nvpn_route_reason=ROUTE_INSTALLED\npf_policy=enforced\npf_reason=PF_EVALUATED\noverall=enforced\noverall_reason=ALL_ENFORCED\n' \
+    printf 'schema=1\nsession=disk8\nendpoint=172.27.1.2\nsubnet=172.27.1.0/30\ninterface=bridge100\nanchor=com.apple/ntfsgo-disk8\npf_token=aabbcc88\nroute_owned=1\nprivate_link=enforced\nprivate_reason=PRIVATE_VMNET_SOFT\nvpn_route=enforced\nvpn_route_reason=ROUTE_INSTALLED\npf_policy=enforced\npf_reason=PF_EVALUATED\noverall=enforced\noverall_reason=ALL_ENFORCED\n' \
       > "$NTFSMAC_SECURITY_STATE_DIR/disk8.state"
     cp "$NTFSMAC_SECURITY_STATE_DIR/disk8.state" "$WORK/disk8.state.orig"
 
@@ -1053,7 +1053,7 @@ SH
     rm -f "$pf_log" "$route_log"
     mkdir -p "$NTFSMAC_SECURITY_STATE_DIR"
     cp "$WORK/disk8.state.orig" "$NTFSMAC_SECURITY_STATE_DIR/disk8.state"
-    printf 'schema=1\nsession=disk9\nendpoint=172.27.1.6\nsubnet=172.27.1.4/30\ninterface=bridge100\nanchor=com.apple/ntfsmac-disk9\npf_token=aabbcc99\nroute_owned=0\nprivate_link=enforced\nprivate_reason=PRIVATE_VMNET_SOFT\nvpn_route=notRequired\nvpn_route_reason=ROUTE_ALREADY_PRIVATE\npf_policy=enforced\npf_reason=PF_EVALUATED\noverall=enforced\noverall_reason=ALL_ENFORCED\n' \
+    printf 'schema=1\nsession=disk9\nendpoint=172.27.1.6\nsubnet=172.27.1.4/30\ninterface=bridge100\nanchor=com.apple/ntfsgo-disk9\npf_token=aabbcc99\nroute_owned=0\nprivate_link=enforced\nprivate_reason=PRIVATE_VMNET_SOFT\nvpn_route=notRequired\nvpn_route_reason=ROUTE_ALREADY_PRIVATE\npf_policy=enforced\npf_reason=PF_EVALUATED\noverall=enforced\noverall_reason=ALL_ENFORCED\n' \
       > "$NTFSMAC_SECURITY_STATE_DIR/disk9.state"
     NTFSMAC_SECURITY_STATUS_OUTPUT="$(printf '%s on /Volumes/Img (ext4, mounted by test) VM[cpus: 1, ram: 512 MiB]\n/dev/disk8 on /Volumes/甲盘 (ntfs-3g, mounted by test) VM[cpus: 2, ram: 512 MiB]' "$img_src")" \
       run bash -c 'source "$1/cli/lib/security-transaction.sh"; security_reconcile' _ "$ROOT"

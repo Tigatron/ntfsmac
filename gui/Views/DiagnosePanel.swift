@@ -30,7 +30,7 @@ public struct DiagnosePanelPresentation: Equatable, Sendable {
 }
 
 /// Diagnostics need more than a healthy/unhealthy Boolean. In particular, a stopped vmnet
-/// bridge is expected while ntfsmac is idle, while an unknown raw value must not be presented as
+/// bridge is expected while ntfsgo is idle, while an unknown raw value must not be presented as
 /// a confirmed failure.
 public enum DiagnoseStatus: String, Equatable, Sendable {
     case healthy
@@ -65,7 +65,7 @@ public enum DiagnoseSummary {
             case .warning, .unavailable: return "[\(row.status.rawValue)] \(line)"
             }
         }
-        return (["ntfsmac diagnostics"] + lines).joined(separator: "\n")
+        return (["NTFSGo diagnostics"] + lines).joined(separator: "\n")
     }
 
     public static func rows(for report: DiagnoseReport) -> [DiagnoseSummaryRow] {
@@ -141,7 +141,7 @@ public enum DiagnoseSummary {
         } ?? release
         return .init(
             id: "version",
-            label: "ntfsmac",
+            label: "NTFSGo",
             value: value,
             status: release == "unknown" ? .unavailable : .informational,
             explanation: "The product and build versions that produced this diagnostic report."
@@ -171,7 +171,7 @@ public enum DiagnoseSummary {
             label: "System",
             value: "macOS \(os) · \(arch)",
             status: status,
-            explanation: "ntfsmac requires Apple Silicon and macOS 13.0 or newer."
+            explanation: "NTFSGo requires Apple Silicon and macOS 13.0 or newer."
         )
     }
 
@@ -179,7 +179,7 @@ public enum DiagnoseSummary {
         missingCount: Int,
         components: [String]?
     ) -> DiagnoseSummaryRow {
-        let explanation = "These are the four runtime components required by ntfsmac. Missing components require installation or repair."
+        let explanation = "These are the four runtime components required by NTFSGo. Missing components require installation or repair."
         guard missingCount >= 0 else {
             return .init(id: "binaries", label: "Vendor binaries", value: "Unknown", status: .unavailable, explanation: explanation)
         }
@@ -348,8 +348,6 @@ public enum DiagnoseSummary {
             return .init(id: "alpine", label: "Alpine runtime", value: "\(safeTag) · \(digestPrefix)", status: .healthy, explanation: explanation)
         case "not_initialized":
             return .init(id: "alpine", label: "Alpine runtime", value: "\(safeTag) · not initialized", status: .informational, explanation: explanation)
-        case "migration_available":
-            return .init(id: "alpine", label: "Alpine runtime", value: "\(safeTag) · safe migration on next mount", status: .informational, explanation: explanation)
         case "mismatch", "incomplete", "invalid":
             return .init(id: "alpine", label: "Alpine runtime", value: "Needs safe reinitialization", status: .warning, explanation: explanation)
         default:
@@ -358,7 +356,7 @@ public enum DiagnoseSummary {
     }
 
     private static func bridgeRow(rawValue: String, mountState: MountState?) -> DiagnoseSummaryRow {
-        let explanation = "ntfsmac's private host-only network carries NFS traffic between macOS and the microVM."
+        let explanation = "NTFSGo's private host-only network carries NFS traffic between macOS and the microVM."
         guard rawValue == "down" else {
             if rawValue == "up" {
                 return .init(id: "bridge", label: "vmnet bridge", value: "Active", status: .healthy, explanation: explanation)
@@ -383,7 +381,7 @@ public enum DiagnoseSummary {
         contract: String?
     ) -> DiagnoseSummaryRow? {
         guard helper != nil || contract != nil else { return nil }
-        let explanation = "Whether an active NFS mount uses ntfsmac's required vmnet private transport. Values are fixed privacy-safe tokens; addresses and interface names are omitted."
+        let explanation = "Whether an active NFS mount uses NTFSGo's required vmnet private transport. Values are fixed privacy-safe tokens; addresses and interface names are omitted."
         switch contract {
         case "expected_vmnet":
             return .init(id: "transport", label: "NFS transport", value: "Private vmnet path", status: .healthy, explanation: explanation)
@@ -407,7 +405,7 @@ public enum DiagnoseSummary {
                 label: "Privileged helper",
                 value: "Disabled in launchd",
                 status: .warning,
-                explanation: "The helper is disabled in launchd. Enable it in System Settings ▸ General ▸ Login Items & Extensions (Allow in the Background) or run: sudo launchctl enable system/com.khr898.ntfsmac.helper"
+                explanation: "The helper is disabled in launchd. Enable it in System Settings ▸ General ▸ Login Items & Extensions (Allow in the Background) or run: sudo launchctl enable system/io.github.tigatron.ntfsgo.helper"
             )
         } else if status == "unregistered" {
             return .init(
@@ -433,7 +431,7 @@ public enum DiagnoseSummary {
             label: "VPN routing",
             value: detected ? "Default route uses a tunnel" : "No tunnel default route detected",
             status: .informational,
-            explanation: "Only a yes/no tunnel signal is reported; ntfsmac never includes the VPN provider, interface name, addresses, DNS, or routes."
+            explanation: "Only a yes/no tunnel signal is reported; NTFSGo never includes the VPN provider, interface name, addresses, DNS, or routes."
         )
     }
 
@@ -473,7 +471,7 @@ public struct DiagnosePanel: View {
         if let report = runner.report {
             return DiagnoseSummary.copyText(rows: DiagnoseSummary.rows(for: report, mountState: mountState))
         }
-        return runner.errorMessage.map { "ntfsmac diagnostics\n\($0)" }
+        return runner.errorMessage.map { "NTFSGo diagnostics\n\($0)" }
     }
 
     private func copy(_ text: String) {

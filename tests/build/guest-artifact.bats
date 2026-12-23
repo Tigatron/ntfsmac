@@ -47,8 +47,8 @@ teardown() { rm -rf "$WORK"; }
 }
 
 @test "guest artifact: the GPL source bundle never goes into the CLI tarball or the app" {
-  grep -qF -- "--exclude 'vendor/guest/ntfsmac-guest-source*'" "$REPO_ROOT/build.command"
-  ! grep -q 'ntfsmac-guest-source' "$REPO_ROOT/build/package-app.sh"
+  grep -qF -- "--exclude 'vendor/guest/ntfsgo-guest-source*'" "$REPO_ROOT/build.command"
+  ! grep -q 'ntfsgo-guest-source' "$REPO_ROOT/build/package-app.sh"
 }
 
 @test "guest artifact: releases are built on a Mac, so no workflow packages one without the guest" {

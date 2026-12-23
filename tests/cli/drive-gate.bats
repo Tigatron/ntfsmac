@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Pure parts of tests/live/drive-gate.sh (T16 drive gate): argument checks and the guard that keeps
-# every write and delete inside the gate's own .ntfsmac-gate-<uuid> folder on the user's volume.
+# every write and delete inside the gate's own .ntfsgo-gate-<uuid> folder on the user's volume.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -20,7 +20,7 @@ load_functions() {
   set -e
 }
 
-@test "drive-gate: rejects a device name that fails the ntfsmac regex" {
+@test "drive-gate: rejects a device name that fails the ntfsgo regex" {
   run bash "$SCRIPT" --disk "disk4s2; rm -rf /"
   [ "$status" -eq 2 ]
   [[ "$output" == *"invalid --disk"* ]] || false
@@ -38,20 +38,20 @@ load_functions() {
   [[ "$output" == *"invalid --mode"* ]] || false
 }
 
-@test "drive-gate: refuses to run as root (ntfsmac elevates itself per command)" {
+@test "drive-gate: refuses to run as root (ntfsgo elevates itself per command)" {
   NTFSMAC_GATE_EUID=0 run bash "$SCRIPT" --disk disk4s2
   [ "$status" -eq 2 ]
   [[ "$output" == *"not root"* ]] || false
 }
 
-@test "drive-gate: the work folder must be a direct .ntfsmac-gate-<uuid> child of the mount point" {
+@test "drive-gate: the work folder must be a direct .ntfsgo-gate-<uuid> child of the mount point" {
   load_functions
-  run gate_work_dir_ok "/Volumes/My Drive" "/Volumes/My Drive/.ntfsmac-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
+  run gate_work_dir_ok "/Volumes/My Drive" "/Volumes/My Drive/.ntfsgo-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
   [ "$status" -eq 0 ]
   for bad in "/Volumes/My Drive" "/Volumes/My Drive/" "/Volumes/My Drive/Photos" \
-              "/Volumes/My Drive/.ntfsmac-gate-" "/Volumes/My Drive/.ntfsmac-gate-x/../Photos" \
-              "/Volumes/My Drive/sub/.ntfsmac-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0" \
-              "/Volumes/Other/.ntfsmac-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0" ""; do
+              "/Volumes/My Drive/.ntfsgo-gate-" "/Volumes/My Drive/.ntfsgo-gate-x/../Photos" \
+              "/Volumes/My Drive/sub/.ntfsgo-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0" \
+              "/Volumes/Other/.ntfsgo-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0" ""; do
     run gate_work_dir_ok "/Volumes/My Drive" "$bad"
     [ "$status" -ne 0 ]
   done
@@ -60,13 +60,13 @@ load_functions() {
 @test "drive-gate: cleanup removes only the gate folder and refuses anything else" {
   load_functions
   local mp="$WORK/vol"
-  mkdir -p "$mp/Photos" "$mp/.ntfsmac-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
+  mkdir -p "$mp/Photos" "$mp/.ntfsgo-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
   : > "$mp/user-file"
-  : > "$mp/.ntfsmac-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0/test.bin"
+  : > "$mp/.ntfsgo-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0/test.bin"
   run gate_remove_work_dir "$mp" "$mp/Photos"
   [ "$status" -ne 0 ]
   [ -d "$mp/Photos" ]
-  run gate_remove_work_dir "$mp" "$mp/.ntfsmac-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
+  run gate_remove_work_dir "$mp" "$mp/.ntfsgo-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
   [ "$status" -eq 0 ]
   [ "$(ls -A "$mp" | sort | tr '\n' ' ')" = "Photos user-file " ]
 }
@@ -78,7 +78,7 @@ load_functions() {
 }
 
 @test "drive-gate: ro mode mounts with --read-only; rw mode does not" {
-  local stub="$WORK/ntfsmac"
+  local stub="$WORK/ntfsgo"
   printf '#!/bin/bash\necho "$*" >> "%s/calls"\n' "$WORK" > "$stub"
   chmod +x "$stub"
   load_functions
@@ -90,20 +90,20 @@ load_functions() {
 @test "drive-gate: reads at most 5 existing files and skips the gate folder" {
   load_functions
   local mp="$WORK/vol" i
-  mkdir -p "$mp/.ntfsmac-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
+  mkdir -p "$mp/.ntfsgo-gate-0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
   for i in 1 2 3 4 5 6 7; do printf 'x' > "$mp/f$i"; done
   GATE_DRIVER=ntfs-3g run gate_read_existing "$mp"
   [[ "$output" == "PASS  ntfs-3g reads existing files (5 checked)" ]] || false
 }
 
-@test "drive-gate: refuses when two different ntfsmac installs are on PATH and none is chosen" {
+@test "drive-gate: refuses when two different ntfsgo installs are on PATH and none is chosen" {
   mkdir -p "$WORK/a" "$WORK/b"
-  printf '#!/bin/sh\nexit 0\n' > "$WORK/a/ntfsmac"
-  printf '#!/bin/sh\nexit 1\n' > "$WORK/b/ntfsmac"
-  chmod +x "$WORK/a/ntfsmac" "$WORK/b/ntfsmac"
+  printf '#!/bin/sh\nexit 0\n' > "$WORK/a/ntfsgo"
+  printf '#!/bin/sh\nexit 1\n' > "$WORK/b/ntfsgo"
+  chmod +x "$WORK/a/ntfsgo" "$WORK/b/ntfsgo"
   NTFSMAC_GATE_EUID=501 PATH="$WORK/a:$WORK/b:/usr/bin:/bin" run bash "$SCRIPT" --disk disk4s2
   [ "$status" -eq 2 ]
-  [[ "$output" == *"more than one ntfsmac"* ]] || false
+  [[ "$output" == *"more than one ntfsgo"* ]] || false
   [[ "$output" == *"NTFSMAC_GATE_NTFSMAC_BIN"* ]] || false
 }
 
@@ -166,7 +166,7 @@ load_functions() {
   [ "$status" -ne 0 ]
 }
 
-@test "drive-gate: a re-found device id that fails the ntfsmac regex is rejected" {
+@test "drive-gate: a re-found device id that fails the ntfsgo regex is rejected" {
   load_functions
   diskutil() { printf '<?xml version="1.0"?><plist version="1.0"><dict><key>DeviceIdentifier</key><string>disk1s1;x</string></dict></plist>'; }
   GATE_DISK=disk10s4
@@ -183,9 +183,9 @@ load_functions() {
 
 @test "drive-gate: the final unmount retries a briefly busy volume" {
   load_functions
-  printf '#!/bin/sh\nn=$(cat "%s/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "%s/count"; [ $n -ge 2 ]\n' "$WORK" "$WORK" > "$WORK/ntfsmac"
-  chmod +x "$WORK/ntfsmac"
-  GATE_NTFSMAC="$WORK/ntfsmac" GATE_DISK=disk4s2 GATE_RETRY_DELAY=0
+  printf '#!/bin/sh\nn=$(cat "%s/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "%s/count"; [ $n -ge 2 ]\n' "$WORK" "$WORK" > "$WORK/ntfsgo"
+  chmod +x "$WORK/ntfsgo"
+  GATE_NTFSMAC="$WORK/ntfsgo" GATE_DISK=disk4s2 GATE_RETRY_DELAY=0
   gate_unmount
   [ "$(cat "$WORK/count")" = 2 ]
 }

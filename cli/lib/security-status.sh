@@ -1,5 +1,5 @@
 #!/bin/bash
-# Read-only per-session security status for the privileged helper and `sudo ntfsmac diagnose`.
+# Read-only per-session security status for the privileged helper and `sudo ntfsgo diagnose`.
 #
 #   security-status.sh diskNsM  — 4 security_* lines for one session (exit 3: no state)
 #   security-status.sh          — "session=<disk>" + 4 lines per recorded session

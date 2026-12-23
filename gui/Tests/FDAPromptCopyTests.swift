@@ -10,7 +10,7 @@ import Testing
     // file in is the only way, so the guide must say where it is and how to get there.
     @Test func offersAWayInWhenTheHelperIsNotListed() {
         #expect(FDAPromptCopy.instructions.contains("Show Helper in Finder"))
-        #expect(FDAPromptCopy.helperPath == "/Library/PrivilegedHelperTools/com.khr898.ntfsmac.helper")
+        #expect(FDAPromptCopy.helperPath == "/Library/PrivilegedHelperTools/io.github.tigatron.ntfsgo.helper")
     }
 
     @Test func opensTheFullDiskAccessList() {

@@ -5,11 +5,8 @@
 # original repo tree — works whether or not the clone that installed it still exists.
 # Removes exactly what install.sh created (PREFIX tree) plus real runtime state anylinuxfs
 # itself creates outside PREFIX: this product's guest + settings folder
-# (~/Library/Application Support/ntfsmac-cli) and log folder (~/Library/Logs/ntfsmac-cli), see
-# cli/lib/runtime-alpine.sh, plus what older releases left in ~/.anylinuxfs and
-# ~/Library/Logs/anylinuxfs*.log (ntfsmac's own files only; never the whole Library/Logs dir).
-# The GUI app is a separate product (D8): its privileged helper, runtime tree and ntfsmac-app
-# folders are never touched here — the app's own Uninstall control removes those.
+# (~/Library/Application Support/ntfsgo) and log folder (~/Library/Logs/ntfsgo), see
+# cli/lib/runtime-alpine.sh. The GUI shares this state but manages its own helper and binaries.
 set -u
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
@@ -21,21 +18,21 @@ if [[ $EUID -eq 0 ]]; then ntfsmac_assert_tree_not_world_writable "$SCRIPT_DIR" 
 # shellcheck source=../lib/runtime-alpine.sh
 source "$SCRIPT_DIR/../lib/runtime-alpine.sh"
 
-PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsmac}"
+PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsgo}"
 # Must match install.sh's own default/override so a real install's symlink actually gets found.
-PATH_SYMLINK="${NTFSMAC_PATH_SYMLINK:-/usr/local/bin/ntfsmac}"
+PATH_SYMLINK="${NTFSMAC_PATH_SYMLINK:-/usr/local/bin/ntfsgo}"
 
 usage() {
   echo "usage: uninstall.sh [--force] [--keep-cache]" >&2
   echo "  --force       skip the active-NFS-mount safety check" >&2
-  echo "  --keep-cache  keep the guest and settings (~/Library/Application Support/ntfsmac-cli)" >&2
+  echo "  --keep-cache  keep the shared guest and settings (~/Library/Application Support/ntfsgo)" >&2
 }
 
 refuse_if_mounted() {
   local force="${1:-}"
   [[ -n "$force" ]] && return 0
   if mount -t nfs 2>/dev/null | grep -q .; then
-    echo "uninstall: an NFS mount is currently active — unmount it first (ntfsmac unmount <device>) or pass --force" >&2
+    echo "uninstall: an NFS mount is currently active — unmount it first (ntfsgo unmount <device>) or pass --force" >&2
     return 1
   fi
   return 0
@@ -70,7 +67,7 @@ remove_path_symlink() {
   [[ -L "$PATH_SYMLINK" ]] || return 0
   local resolved
   resolved="$(readlink "$PATH_SYMLINK")"
-  if [[ "$resolved" == "$PREFIX/bin/ntfsmac" ]]; then
+  if [[ "$resolved" == "$PREFIX/bin/ntfsgo" ]]; then
     rm -f "$PATH_SYMLINK"
     echo "uninstall: removed $PATH_SYMLINK"
   fi
@@ -136,29 +133,15 @@ remove_logs() {
   return 0
 }
 
-# Older releases kept everything in ~/.anylinuxfs and ~/Library/Logs/anylinuxfs*.log. Removes
-# ntfsmac's part of that (same rules as the mount-time migration: unknown files and anything the
-# standalone anylinuxfs formula still uses are left alone).
-remove_legacy_state() {
-  local home keep=0
-  home="$(resolve_invoker_home)"
-  [[ -n "$home" && -d "$home" ]] || return 0
-  runtime_alpine_standalone_anylinuxfs && keep=1
-  _runtime_alpine_as_owner "$home" /bin/bash -c \
-    "$(declare -f _runtime_alpine_remove_legacy); _runtime_alpine_remove_legacy \"\$@\"" \
-    remove-legacy "$(runtime_alpine_legacy_dir "$home")" "$home/Library/Logs" "$keep" >/dev/null || true
-  return 0
-}
-
 cmd_uninstall() {
-  # Self-elevate so a single `ntfsmac uninstall` actually finishes the whole job — the prefix is
-  # root-owned. The GUI's privileged helper belongs to the app and is never touched here (D8).
+  # Self-elevate so a single `ntfsgo uninstall` actually finishes the whole job — the prefix is
+  # root-owned. The GUI's privileged helper belongs to the app and is never touched here.
   # Same pattern as mount.sh's self-elevation; resolve_invoker_home() above is what
   # keeps the guest/settings/log removal pointed at the real user's home once this re-execs as
   # root, not root's own.
   if [[ $EUID -ne 0 && "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" ]]; then
     # `-k` with a command: ignore any cached sudo timestamp and don't create one (T12c), so
-    # every privileged ntfsmac command prompts and the terminal keeps no 5-minute sudo window.
+    # every privileged ntfsgo command prompts and the terminal keeps no 5-minute sudo window.
     exec sudo -k "$0" "$@"
   fi
 
@@ -186,12 +169,18 @@ cmd_uninstall() {
   done
 
   refuse_if_mounted "$force" || return 1
+  # Check before running teardown or removing anything, including for an override prefix.
+  if [[ "$PREFIX" != /* || -L "$PREFIX" || -L "$PREFIX/bin" || -L "$PREFIX/bin/ntfsgo" ||
+        -L "$PREFIX/libexec" || -L "$PREFIX/libexec/ntfsmac" ||
+        ( -d "$PREFIX" && ( ! -f "$PREFIX/bin/ntfsgo" || ! -d "$PREFIX/libexec/ntfsmac" ) ) ]]; then
+    echo "uninstall: refusing to remove an unrecognized installation at '$PREFIX'" >&2
+    return 1
+  fi
   teardown_pf_if_present "$force" || return 1
   remove_path_symlink
   remove_prefix || return 1
   remove_rootfs_cache "$keep_cache"
   remove_logs
-  remove_legacy_state
 
   echo "uninstall: done"
   return 0

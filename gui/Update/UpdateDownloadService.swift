@@ -39,7 +39,7 @@ public final class URLSessionDownloaderBackend: NSObject, DownloaderBackend, URL
 
     public func downloadFile(from url: URL, progress: @Sendable @escaping (Double) -> Void) async throws -> URL {
         let destination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ntfsmac-download-\(UUID().uuidString).dmg")
+            .appendingPathComponent("ntfsgo-download-\(UUID().uuidString).dmg")
 
         return try await withCheckedThrowingContinuation { continuation in
             lock.lock()
@@ -51,7 +51,7 @@ public final class URLSessionDownloaderBackend: NSObject, DownloaderBackend, URL
             let config = URLSessionConfiguration.default
             let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
             var request = URLRequest(url: url)
-            request.setValue("ntfsmac-updater", forHTTPHeaderField: "User-Agent")
+            request.setValue("ntfsgo-updater", forHTTPHeaderField: "User-Agent")
 
             let task = session.downloadTask(with: request)
             task.resume()

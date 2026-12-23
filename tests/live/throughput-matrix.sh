@@ -5,12 +5,12 @@
 #        [--knobs K1,K6] [--parallel 4] [--k10-vcpus N] [--out FILE]
 #
 # --safe-only runs only the variants labelled "safe" (no async export, ntfs3, NFSv4 or actimeo) and
-# is the only mode for a drive with data on it; writes stay in <volume>/ntfsmac-bench/.
+# is the only mode for a drive with data on it; writes stay in <volume>/ntfsgo-bench/.
 # BENCH ONLY. Run the full matrix only against an NTFS drive you have marked as disposable:
 # - K6 (async export) acknowledges writes before they reach the disk; K7 (ntfs3) is the opt-in
 #   kernel driver. Either can lose data if the drive is unplugged mid-write.
-# - Knobs ntfsmac doesn't expose yet are mounted by calling `anylinuxfs mount` directly with the
-#   argv cli/lib/nfs-mount.sh builds plus the one variant. That path skips ntfsmac's PF/route
+# - Knobs ntfsgo doesn't expose yet are mounted by calling `anylinuxfs mount` directly with the
+#   argv cli/lib/nfs-mount.sh builds plus the one variant. That path skips ntfsgo's PF/route
 #   security transaction, so run the matrix with any VPN off and nothing else using the mount.
 # - `soft` is never removed (the argv builder enforces it); `hard` is never added.
 #
@@ -198,8 +198,8 @@ matrix_main() {
   local home ntfsmac_bin anylinuxfs_bin
   home="$(matrix_user_home "$user")"
   [[ -n "$home" && -d "$home" ]] || matrix_die "cannot resolve the home folder of the invoking user"
-  ntfsmac_bin="${NTFSMAC_BENCH_NTFSMAC_BIN:-$(command -v ntfsmac || true)}"
-  [[ -x "$ntfsmac_bin" ]] || matrix_die "ntfsmac is not installed"
+  ntfsmac_bin="${NTFSMAC_BENCH_NTFSMAC_BIN:-$(command -v ntfsgo || true)}"
+  [[ -x "$ntfsmac_bin" ]] || matrix_die "ntfsgo is not installed"
   # shellcheck source=../../cli/lib/resolve-vendor-bin.sh
   source "$repo_root/cli/lib/resolve-vendor-bin.sh"
   anylinuxfs_bin="${NTFSMAC_BENCH_ANYLINUXFS_BIN:-$(resolve_vendor_bin anylinuxfs || true)}"
@@ -223,7 +223,7 @@ matrix_main() {
     "$ntfsmac_bin" unmount "$disk" >/dev/null 2>&1 || true
     sudo -u "$user" HOME="$home" "$anylinuxfs_bin" config --num-vcpus "${orig_vcpus:-1}" --ram-size-mib "${orig_ram:-512}" >/dev/null 2>&1 || true
     "$ntfsmac_bin" mount "$disk" >/dev/null 2>&1 \
-      || printf 'throughput-matrix: could not remount %s normally — run: ntfsmac mount %s\n' "$disk" "$disk" >&2
+      || printf 'throughput-matrix: could not remount %s normally — run: ntfsgo mount %s\n' "$disk" "$disk" >&2
   }
   trap restore EXIT
 

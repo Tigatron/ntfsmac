@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>com.khr898.ntfsmac.helper</string>
+	<string>io.github.tigatron.ntfsgo.helper</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>ntfsmac-helper</string>
+	<string>ntfsgo-helper</string>
 	<key>CFBundleDisplayName</key>
-	<string>ntfsmac Helper</string>
+	<string>NTFSGo Helper</string>
 	<!-- SMJobBless installs this as one standalone TOOL executable, not as a resource bundle.
 	     CFBundleIconFile is therefore intentionally absent: macOS only resolves that key from a
 	     bundle's Resources directory and System Settings uses its generic tool icon here. Adding
@@ -28,7 +28,7 @@
 	-->
 	<key>SMAuthorizedClients</key>
 	<array>
-		<string>identifier "com.khr898.ntfsmac"</string>
+		<string>identifier "io.github.tigatron.ntfsgo"</string>
 	</array>
 </dict>
 </plist>

@@ -456,9 +456,9 @@ elif [[ "\$*" == "-E" ]]; then
 elif [[ "\$1" == "-a" && "\$3" == "-f" ]]; then
   touch "$STUB_DIR/pf-loaded"
 elif [[ "\$1" == "-a" && "\$3" == "-sr" ]]; then
-  echo 'pass out quick label ntfsmac-disk2s1-nfs'
-  echo 'block drop quick label ntfsmac-disk2s1-egress-block'
-  echo 'block drop quick label ntfsmac-disk2s1-ingress-block'
+  echo 'pass out quick label ntfsgo-disk2s1-nfs'
+  echo 'block drop quick label ntfsgo-disk2s1-egress-block'
+  echo 'block drop quick label ntfsgo-disk2s1-ingress-block'
 fi
 exit 0
 STUB

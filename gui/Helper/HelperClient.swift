@@ -2,7 +2,7 @@ import Foundation
 import HelperShared
 import os.log
 
-private let helperClientLog = Logger(subsystem: "com.khr898.ntfsmac", category: "HelperClient")
+private let helperClientLog = Logger(subsystem: "io.github.tigatron.ntfsgo", category: "HelperClient")
 
 public enum HelperClientError: Error {
     case invalidDevice(String)
@@ -133,7 +133,7 @@ public final class HelperClient: Sendable {
     // internal XPC dispatch queue, never the main actor — a plain method on this `@MainActor`
     // class would otherwise be implicitly main-actor-isolated, and Swift's runtime actor check
     // (`dispatch_assert_queue`) traps (SIGTRAP) the moment it's actually invoked off-main-thread.
-    // Confirmed by crashing this exact way live this session (`ntfsmac-gui-...ips`: `closure #1 in
+    // Confirmed by crashing this exact way live this session (`ntfsgo-gui-...ips`: `closure #1 in
     // closure #1 in HelperClient.call(_:)` -> `_swift_task_checkIsolatedSwift` ->
     // `dispatch_assert_queue_fail`, on the `NSXPCConnection.m-user...helper` queue) after adding a
     // real (non-no-op) error handler without also keeping this nonisolated.

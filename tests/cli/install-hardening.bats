@@ -9,7 +9,7 @@ setup() {
   SCRIPT="$REPO_ROOT/install.sh"
   FIXTURE_DIR="$(mktemp -d)"
   FAKE_HOME="$FIXTURE_DIR/home"
-  mkdir -p "$FAKE_HOME/Library/Application Support/ntfsmac-cli"
+  mkdir -p "$FAKE_HOME/Library/Application Support/ntfsgo"
   STUB_DIR="$FIXTURE_DIR/stubs"
   mkdir -p "$STUB_DIR"
   CHOWN_LOG="$FIXTURE_DIR/chown.log"
@@ -47,7 +47,7 @@ run_install_fn() {
   [ "$status" -ne 0 ]
 }
 
-# --- F3: retired with the proxy setting (the guest ships with ntfsmac; nothing downloads) -------
+# --- F3: retired with the proxy setting (the guest ships with ntfsgo; nothing downloads) -------
 
 @test "F3: install.sh no longer takes or writes a network proxy" {
   ! grep -nE 'valid_proxy_url|save_proxy_to_config|_write_proxy_config|--proxy' "$SCRIPT" || false
@@ -58,7 +58,7 @@ run_install_fn() {
 @test "F7: insecure_prefix_component accepts a tree owned by the required uid" {
   mkdir -p "$FIXTURE_DIR/a/b"
   chmod 755 "$FIXTURE_DIR/a" "$FIXTURE_DIR/a/b"
-  run_install_fn insecure_prefix_component "$FIXTURE_DIR/a/b/ntfsmac" "$(id -u)" "$FIXTURE_DIR"
+  run_install_fn insecure_prefix_component "$FIXTURE_DIR/a/b/ntfsgo" "$(id -u)" "$FIXTURE_DIR"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
@@ -66,7 +66,7 @@ run_install_fn() {
 @test "F7: insecure_prefix_component names a group/world-writable ancestor" {
   mkdir -p "$FIXTURE_DIR/a/b"
   chmod 777 "$FIXTURE_DIR/a"
-  run_install_fn insecure_prefix_component "$FIXTURE_DIR/a/b/ntfsmac" "$(id -u)" "$FIXTURE_DIR"
+  run_install_fn insecure_prefix_component "$FIXTURE_DIR/a/b/ntfsgo" "$(id -u)" "$FIXTURE_DIR"
   [ "$status" -ne 0 ]
   [ "$output" = "$FIXTURE_DIR/a" ]
 }
@@ -74,19 +74,19 @@ run_install_fn() {
 @test "F7: insecure_prefix_component names a symlinked component" {
   mkdir -p "$FIXTURE_DIR/real"
   ln -s "$FIXTURE_DIR/real" "$FIXTURE_DIR/link"
-  run_install_fn insecure_prefix_component "$FIXTURE_DIR/link/ntfsmac" "$(id -u)" "$FIXTURE_DIR"
+  run_install_fn insecure_prefix_component "$FIXTURE_DIR/link/ntfsgo" "$(id -u)" "$FIXTURE_DIR"
   [ "$status" -ne 0 ]
   [ "$output" = "$FIXTURE_DIR/link" ]
 }
 
 @test "F7: insecure_prefix_component names an ancestor owned by someone else" {
   mkdir -p "$FIXTURE_DIR/a"
-  run_install_fn insecure_prefix_component "$FIXTURE_DIR/a/ntfsmac" 0 "$FIXTURE_DIR"
+  run_install_fn insecure_prefix_component "$FIXTURE_DIR/a/ntfsgo" 0 "$FIXTURE_DIR"
   [ "$status" -ne 0 ]
   [ "$output" = "$FIXTURE_DIR/a" ]
 }
 
-@test "F7: real /usr/local/ntfsmac default prefix is checked when root, not when overridden" {
+@test "F7: real /usr/local/ntfsgo default prefix is checked when root, not when overridden" {
   run grep -n 'refuse_insecure_prefix' "$SCRIPT"
   [ "$status" -eq 0 ]
   # Explicit NTFSMAC_PREFIX (dev/tests) skips the check even when assuming root.

@@ -12,16 +12,16 @@ setup() {
 
   export NTFSMAC_PREFIX="$SCRATCH/prefix"
   # Scratch, never the real /usr/local/bin — a test run must never touch shared system state.
-  export NTFSMAC_PATH_SYMLINK="$SCRATCH/path-bin/ntfsmac"
+  export NTFSMAC_PATH_SYMLINK="$SCRATCH/path-bin/ntfsgo"
   export HOME="$SCRATCH/home"
-  export NTFSMAC_HELPER_PLIST="$SCRATCH/LaunchDaemons/com.khr898.ntfsmac.helper.plist"
-  export NTFSMAC_HELPER_BIN="$SCRATCH/PrivilegedHelperTools/com.khr898.ntfsmac.helper"
-  PROFILE="$HOME/Library/Application Support/ntfsmac-cli"
-  LOGS="$HOME/Library/Logs/ntfsmac-cli"
+  export NTFSMAC_HELPER_PLIST="$SCRATCH/LaunchDaemons/io.github.tigatron.ntfsgo.helper.plist"
+  export NTFSMAC_HELPER_BIN="$SCRATCH/PrivilegedHelperTools/io.github.tigatron.ntfsgo.helper"
+  PROFILE="$HOME/Library/Application Support/ntfsgo"
+  LOGS="$HOME/Library/Logs/ntfsgo"
   mkdir -p "$NTFSMAC_PREFIX/bin" "$NTFSMAC_PREFIX/libexec/ntfsmac/lib" "$HOME/.anylinuxfs" "$HOME/Library/Logs" \
     "$PROFILE/alpine-3.23.5-d858bb544263-8aa9ccd6504e-g3e946101/rootfs" "$LOGS" \
-    "$HOME/Library/Application Support/ntfsmac-app" "$HOME/Library/Logs/ntfsmac-app"
-  touch "$NTFSMAC_PREFIX/bin/anylinuxfs" "$NTFSMAC_PREFIX/bin/ntfsmac"
+    "$HOME/Library/Application Support/other-app" "$HOME/Library/Logs/other-app"
+  touch "$NTFSMAC_PREFIX/bin/anylinuxfs" "$NTFSMAC_PREFIX/bin/ntfsgo"
   touch "$HOME/.anylinuxfs/config.toml" "$PROFILE/config.toml" "$LOGS/anylinuxfs-abc.log"
   # Nothing from the standalone anylinuxfs formula on this test "Mac".
   export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$SCRATCH/no-such-cellar"
@@ -56,18 +56,18 @@ teardown() {
   [ ! -d "$NTFSMAC_PREFIX" ]
 }
 
-@test "removes the CLI's guest + settings folder and its log folder by default" {
+@test "removes shared guest, settings and logs by default" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -e "$PROFILE" ]
   [ ! -e "$LOGS" ]
 }
 
-@test "never touches the GUI's own guest, settings or logs (D8)" {
+@test "never touches another application's guest, settings or logs" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ -d "$HOME/Library/Application Support/ntfsmac-app" ]
-  [ -d "$HOME/Library/Logs/ntfsmac-app" ]
+  [ -d "$HOME/Library/Application Support/other-app" ]
+  [ -d "$HOME/Library/Logs/other-app" ]
 }
 
 @test "--keep-cache keeps the guest + settings folder" {
@@ -76,18 +76,18 @@ teardown() {
   [ -f "$PROFILE/config.toml" ]
 }
 
-@test "removes the old ~/.anylinuxfs when it only holds ntfsmac's files" {
+@test "keeps a separate ~/.anylinuxfs even when it contains only settings" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ ! -e "$HOME/.anylinuxfs" ]
+  [ -f "$HOME/.anylinuxfs/config.toml" ]
 }
 
-@test "leaves files in ~/.anylinuxfs that ntfsmac did not create" {
+@test "leaves files in ~/.anylinuxfs that ntfsgo did not create" {
   touch "$HOME/.anylinuxfs/someone-elses-file"
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ -f "$HOME/.anylinuxfs/someone-elses-file" ]
-  [ ! -e "$HOME/.anylinuxfs/config.toml" ]
+  [ -f "$HOME/.anylinuxfs/config.toml" ]
 }
 
 @test "keeps the shared legacy files while the standalone anylinuxfs formula is installed" {
@@ -99,17 +99,17 @@ teardown() {
   [ -f "$HOME/Library/Logs/anylinuxfs-abc12345.log" ]
 }
 
-@test "removes only anylinuxfs-prefixed logs, never other apps' logs" {
+@test "leaves all logs outside the shared log directory alone" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ ! -f "$HOME/Library/Logs/anylinuxfs-abc12345.log" ]
-  [ ! -f "$HOME/Library/Logs/anylinuxfs_kernel-abc12345.log" ]
+  [ -f "$HOME/Library/Logs/anylinuxfs-abc12345.log" ]
+  [ -f "$HOME/Library/Logs/anylinuxfs_kernel-abc12345.log" ]
   [ -f "$HOME/Library/Logs/some-other-app.log" ]
 }
 
 @test "removes the PATH symlink when it points into the prefix being removed" {
   mkdir -p "$(dirname "$NTFSMAC_PATH_SYMLINK")"
-  ln -s "$NTFSMAC_PREFIX/bin/ntfsmac" "$NTFSMAC_PATH_SYMLINK"
+  ln -s "$NTFSMAC_PREFIX/bin/ntfsgo" "$NTFSMAC_PATH_SYMLINK"
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -e "$NTFSMAC_PATH_SYMLINK" ]
@@ -124,6 +124,14 @@ teardown() {
   [ "$status" -eq 0 ]
   [ -L "$NTFSMAC_PATH_SYMLINK" ]
   [ "$(readlink "$NTFSMAC_PATH_SYMLINK")" = "$unrelated" ]
+}
+
+@test "even --force refuses a different product's prefix before teardown" {
+  mv "$NTFSMAC_PREFIX/bin/ntfsgo" "$NTFSMAC_PREFIX/bin/other-tool"
+  run "$SCRIPT" --force
+  [ "$status" -ne 0 ]
+  [ -f "$NTFSMAC_PREFIX/bin/other-tool" ]
+  [ -f "$PROFILE/config.toml" ]
 }
 
 @test "refuses when an NFS mount is active" {
@@ -166,7 +174,7 @@ STUB
   [ -f "$NTFSMAC_HELPER_PLIST" ]
   [ -f "$NTFSMAC_HELPER_BIN" ]
   [ ! -e "$SCRATCH/launchctl.log" ]
-  ! grep -q 'com.khr898.ntfsmac.helper' "$BATS_TEST_DIRNAME/../../cli/commands/uninstall.sh"
+  ! grep -q 'io.github.tigatron.ntfsgo.helper' "$BATS_TEST_DIRNAME/../../cli/commands/uninstall.sh"
 }
 
 @test "self-elevates via sudo when not root, so the root-owned prefix can be removed" {
@@ -201,8 +209,8 @@ STUB
 
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ ! -d "$real_home/.anylinuxfs" ]
-  [ ! -e "$real_home/Library/Application Support/ntfsmac-cli" ]
+  [ -f "$real_home/.anylinuxfs/config.toml" ]
+  [ ! -e "$real_home/Library/Application Support/ntfsgo" ]
 }
 
 @test "refuses to run against a suspicious (unset-like) prefix" {

@@ -2,20 +2,16 @@
 
 ## Before you start
 
-Read [`docs/dev/PLAN.md`](docs/dev/PLAN.md) (architecture, phases, build order) and, for GUI work,
-[`GUI-PLAN.md`](GUI-PLAN.md) (button-level spec). Build order is fixed — CLI (Phase 0 → V →
-1 → 2) before any Phase 3 GUI work — don't jump ahead. [`CLAUDE.md`](CLAUDE.md) /
-[`AGENTS.md`](AGENTS.md) has the non-negotiables (driver default, transport, signing,
-privilege boundary) — don't re-litigate those in a PR without discussion first.
+Start with the [roadmap](README.md#roadmap), [development constraints](CLAUDE.md) and
+[security policy](SECURITY.md). The app and CLI share user data. Keep updates and removal
+scoped to this fork, including when testing alongside an upstream installation.
 
 ## Setup
 
 - Apple Silicon Mac, macOS 13.0+. No Intel fallback is supported or planned.
-- Clone with submodules: `git clone --recurse-submodules <repo-url>` (or
-  `git submodule update --init` after a plain clone — `vendor/src/anylinuxfs` is a
-  submodule).
-- CLI build/install: `./install.sh` (refuses non-arm64, ad-hoc signs, strips quarantine
-  xattrs).
+- From a checkout of the [fork](https://github.com/Tigatron/ntfsmac), run
+  `git submodule update --init --recursive` to initialize `vendor/src/anylinuxfs`.
+- Build the backend with `build/build-all.sh` before using `./install.sh` for a local shell CLI install.
 - The Linux guest (`vendor/guest/guest.tar.xz`) isn't in git. Without it, `./install.sh` still
   works and the first mount downloads Alpine instead. To bundle it like a release does (offline
   first mount, and required by `./build.command`), run `build/build-all.sh`, then
@@ -35,14 +31,13 @@ privilege boundary) — don't re-litigate those in a PR without discussion first
 
 ## Testing
 
-- Manual test guide (real hardware, outside a sandboxed agent environment):
-  [`docs/dev/TESTING.md`](docs/dev/TESTING.md).
-- Automated: `.github/workflows/ci.yml` runs on push/PR.
+- Run `swift test` and `go test -mod=readonly ./...` for the clients and Go Core (top-level `vendor/` stores non-Go backend artifacts, so `-mod=readonly` or `GOFLAGS=-mod=readonly` is required).
+- Use `bats tests/cli/runtime-alpine.bats` with the relevant test files. Some packaging tests require built backend binaries.
+- Follow [the live test guide](tests/live/README.md) for tests requiring a physical drive.
 
 ## Making changes
 
-- Keep the CLI and GUI in sync with `PLAN.md`/`GUI-PLAN.md` — if a change drifts from what
-  those docs specify, update the doc in the same PR, don't silently diverge.
+- Update the docs and relevant tests when changing CLI or app behavior.
 - Every mount/unmount/pf/route control change must keep going through the SMJobBless XPC
   helper — see [`SECURITY.md`](SECURITY.md).
 - Device identifiers must stay validated against `^disk[0-9]+(s[0-9]+)?$` in both CLI and
@@ -50,24 +45,26 @@ privilege boundary) — don't re-litigate those in a PR without discussion first
 
 ## Releasing
 
-1. Rebuild the guest when the Alpine pin or the package set changes, and whenever Alpine
+1. Rebuild the guest before the first ntfsgo release, whenever the runtime marker, Alpine pin or the package set changes, and whenever Alpine
    publishes a security advisory for a package in `build/guest-manifest.txt`:
    `build/build-guest.sh` (needs this Mac's hypervisor and network), then
    `build/guest-source.sh`. Commit the new `build/guest.lock` and `build/guest-manifest.txt`.
 2. `./build.command both`. Packaging refuses to run without a guest that matches
    `build/guest.lock` and this checkout's runtime version.
-3. Rename the artifacts to `ntfsmac-cli-v<version>.tar.gz` and `ntfsmac-gui-v<version>.dmg`
-   (`<version>` = `CFBundleShortVersionString.CFBundleVersion` from `gui/Info.plist`), and attach
-   both to the `v<version>` GitHub release, plus `vendor/guest/ntfsmac-guest-source.tar` (the
-   GPL source for the guest's packages, see `THIRD_PARTY_LICENSES.md`).
-4. Point the tap at the release:
-   `build/update-tap.sh --tap ../homebrew-ntfsmac --version <version> --cli <tarball> --dmg <dmg>`.
+3. Name the CLI archive `ntfsgo-cli-v<version>.tar.gz` and keep `NTFSGo.dmg`.
+   Use `CFBundleShortVersionString.CFBundleVersion` from `gui/Info.plist` for `<version>`.
+   Before enabling updates, provision the fork's release verification key, rebuild and test
+   the offline Ed25519 signature. Attach `NTFSGo.dmg.sig` beside the DMG and CLI archive.
+   Include `vendor/guest/ntfsgo-guest-source.tar`, corresponding backend and kernel sources,
+   license texts and notices as described in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+4. If maintaining a tap, update its checkout with
+   `build/update-tap.sh --tap ../homebrew-ntfsgo --version <version> --cli <tarball> --dmg <dmg>`.
    It checks the CLI tarball carries the guest and not the source bundle, and edits only the tap
    checkout. Run the tap's `bats tests`, then commit and push it yourself.
 
 ## Pull requests
 
 - Conventional commit-style messages (`feat:`, `fix:`, `refactor:`, …).
-- Note which `PLAN.md`/`GUI-PLAN.md` unit(s) the change addresses, if any.
+- Note which roadmap phase the change addresses and which checks you ran.
 - Security-sensitive changes (XPC helper, privilege boundary, pf/route handling) should call
   that out explicitly in the PR description.

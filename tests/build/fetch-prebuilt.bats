@@ -19,7 +19,7 @@ teardown() {
 
 @test "verify_or_abort accepts a file matching its expected sha256" {
   local f="$TMPDIR_TEST/good.bin"
-  printf 'ntfsmac-fixture' > "$f"
+  printf 'ntfsgo-fixture' > "$f"
   local expected
   expected="$(shasum -a 256 "$f" | awk '{print $1}')"
   run verify_or_abort "$f" "$expected" "good-fixture"
@@ -29,7 +29,7 @@ teardown() {
 
 @test "verify_or_abort rejects a wrong-checksum fixture: non-zero exit, artifact deleted" {
   local f="$TMPDIR_TEST/bad.bin"
-  printf 'ntfsmac-fixture' > "$f"
+  printf 'ntfsgo-fixture' > "$f"
   local wrong="0000000000000000000000000000000000000000000000000000000000000000"
   wrong="${wrong:0:64}"
   run verify_or_abort "$f" "$wrong" "bad-fixture"

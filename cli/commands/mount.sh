@@ -53,7 +53,7 @@ cmd_mount() {
   # Transparent to the GUI: its privileged helper already runs as root, so this never fires.
   if [[ $EUID -ne 0 && "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" ]]; then
     # `-k` with a command: ignore any cached sudo timestamp and don't create one (T12c), so
-    # every privileged ntfsmac command prompts and the terminal keeps no 5-minute sudo window.
+    # every privileged ntfsgo command prompts and the terminal keeps no 5-minute sudo window.
     exec sudo -k "$0" "$@"
   fi
 

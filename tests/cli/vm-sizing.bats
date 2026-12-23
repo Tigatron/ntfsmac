@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2034 # NTFSMAC_VM_DEFAULT_* are read by the sourced vm-sizing.sh functions
-# T17: ntfsmac's default VM size is applied through `anylinuxfs config` only where it owns the
+# T17: ntfsgo's default VM size is applied through `anylinuxfs config` only where it owns the
 # value. A user's own [krun] values are never touched. The fake anylinuxfs logs its argv and
 # writes the [krun] keys it was given, like the real `config` subcommand.
 
@@ -8,10 +8,10 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   STUB_DIR="$(mktemp -d "${BATS_TMPDIR:-${TMPDIR:-/tmp}}/vm-sizing.XXXXXX")"
   HOME_DIR="$STUB_DIR/home"
-  PROFILE="$HOME_DIR/Library/Application Support/ntfsmac-cli"
+  PROFILE="$HOME_DIR/Library/Application Support/ntfsgo"
   mkdir -p "$PROFILE"
   CONFIG="$PROFILE/config.toml"
-  MARKER="$PROFILE/ntfsmac-vm-sizing"
+  MARKER="$PROFILE/ntfsgo-vm-sizing"
   export CALLS="$STUB_DIR/calls"
   ANYLINUXFS="$STUB_DIR/anylinuxfs"
   cat > "$ANYLINUXFS" <<'STUB'
@@ -62,7 +62,7 @@ teardown() {
   [ ! -e "$MARKER" ]
 }
 
-@test "vm-sizing: absent keys are set and recorded as ntfsmac's" {
+@test "vm-sizing: absent keys are set and recorded as ntfsgo's" {
   NTFSMAC_VM_DEFAULT_VCPUS=2 NTFSMAC_VM_DEFAULT_RAM_MIB=768
   run vm_sizing_apply "$PROFILE" "$ANYLINUXFS"
   [ "$status" -eq 0 ]
@@ -80,7 +80,7 @@ teardown() {
   grep -q '^num_vcpus = 4' "$CONFIG"
 }
 
-@test "vm-sizing: values ntfsmac set itself move to a new default" {
+@test "vm-sizing: values ntfsgo set itself move to a new default" {
   printf '[krun]\nnum_vcpus = 2\nram_size_mib = 768\n' > "$CONFIG"
   printf 'num_vcpus=2\nram_size_mib=768\n' > "$MARKER"
   NTFSMAC_VM_DEFAULT_VCPUS=3 NTFSMAC_VM_DEFAULT_RAM_MIB=768
@@ -90,7 +90,7 @@ teardown() {
   [ "$(cat "$MARKER")" = $'num_vcpus=3\nram_size_mib=768' ]
 }
 
-@test "vm-sizing: a value the user changed after ntfsmac set it stays the user's" {
+@test "vm-sizing: a value the user changed after ntfsgo set it stays the user's" {
   printf '[krun]\nnum_vcpus = 6\nram_size_mib = 768\n' > "$CONFIG"
   printf 'num_vcpus=2\nram_size_mib=768\n' > "$MARKER"
   NTFSMAC_VM_DEFAULT_VCPUS=3 NTFSMAC_VM_DEFAULT_RAM_MIB=768

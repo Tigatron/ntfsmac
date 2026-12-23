@@ -27,14 +27,14 @@ final class FakeCLIStaging: CLIStaging {
 
 @MainActor @Test func stageIfNeededStillCallsStageCLIWhenAlreadyInstalledSoHelperCanDetectStaleness() async throws {
     // A new app build re-blesses the helper but, before this fix, never re-staged the CLI
-    // (CLIAutoStager skipped on "any ntfsmac installed"). The installed `ntfsmac` then stayed
+    // (CLIAutoStager skipped on "any ntfsgo installed"). The installed `ntfsgo` then stayed
     // stale and rejected flags the new helper sent (e.g. --ignore-permissions). stageCLI is now
     // idempotent — the helper no-ops when the installed tree hash matches its pinned hash — so
     // it's safe (and required) to call even when the CLI is already present.
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let binPath = dir.appendingPathComponent("ntfsmac").path
+    let binPath = dir.appendingPathComponent("ntfsgo").path
     FileManager.default.createFile(atPath: binPath, contents: Data())
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binPath)
 
@@ -42,7 +42,7 @@ final class FakeCLIStaging: CLIStaging {
     let helper = FakeCLIStaging()
     let stager = CLIAutoStager(
         helper: helper, checker: checker,
-        bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"),
+        bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"),
         installedRuntimeHash: { "hash-of-an-older-build" }, expectedRuntimeHash: "hash-of-this-build"
     )
 
@@ -57,7 +57,7 @@ final class FakeCLIStaging: CLIStaging {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let binPath = dir.appendingPathComponent("ntfsmac").path
+    let binPath = dir.appendingPathComponent("ntfsgo").path
     FileManager.default.createFile(atPath: binPath, contents: Data())
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binPath)
 
@@ -65,7 +65,7 @@ final class FakeCLIStaging: CLIStaging {
     let helper = FakeCLIStaging()
     let stager = CLIAutoStager(
         helper: helper, checker: checker,
-        bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"),
+        bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"),
         installedRuntimeHash: { "hash-of-this-build\n" }, expectedRuntimeHash: "hash-of-this-build"
     )
 
@@ -77,11 +77,11 @@ final class FakeCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func stageIfNeededStagesWhenTheMarkerMatchesButTheRuntimeIsGone() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"], anylinuxfsPaths: ["/nonexistent/bin/anylinuxfs"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"], anylinuxfsPaths: ["/nonexistent/bin/anylinuxfs"])
     let helper = FakeCLIStaging()
     let stager = CLIAutoStager(
         helper: helper, checker: checker,
-        bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"),
+        bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"),
         installedRuntimeHash: { "hash-of-this-build" }, expectedRuntimeHash: "hash-of-this-build"
     )
 
@@ -91,20 +91,20 @@ final class FakeCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func stageIfNeededCallsHelperWithBundledInstallScriptPath() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"))
 
     await stager.stageIfNeeded()
 
     #expect(helper.calls.count == 1)
-    #expect(helper.calls[0].installScriptPath == "/Applications/ntfsmac.app/Contents/Resources/cli-src/install.sh")
+    #expect(helper.calls[0].installScriptPath == "/Applications/NTFSGo.app/Contents/Resources/cli-src/install.sh")
 }
 
 @MainActor @Test func stageIfNeededOnlyAttemptsOncePerLaunch() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"))
 
     await stager.stageIfNeeded()
     await stager.stageIfNeeded()
@@ -113,7 +113,7 @@ final class FakeCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func stageIfNeededDoesNothingWithoutAResolvableBundleURL() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
     let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: nil)
 
@@ -123,10 +123,10 @@ final class FakeCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func stageIfNeededSurfacesTheFailureReasonWhenStagingThrows() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
     helper.stubbedError = HelperClientError.helper("rejected: cli-src content does not match the hash pinned into this helper at build time — refusing (possible tampering)")
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
 
     await stager.stageIfNeeded()
 
@@ -138,14 +138,14 @@ final class FakeCLIStaging: CLIStaging {
     // input-validation guards — a real `install.sh` failure (bad arch, codesign failure) still
     // replies with XPC success, carrying a nonzero exitCode and the real diagnostic text in
     // `result.output`. That text must not be silently discarded.
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
-    helper.stubbedResult = CommandResult(output: "install.sh: HARD-STOP — ntfsmac requires Apple Silicon (arm64), detected 'x86_64'", exitCode: 1)
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    helper.stubbedResult = CommandResult(output: "install.sh: HARD-STOP — ntfsgo requires Apple Silicon (arm64), detected 'x86_64'", exitCode: 1)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"))
 
     await stager.stageIfNeeded()
 
-    #expect(stager.lastFailureReason == "install.sh: HARD-STOP — ntfsmac requires Apple Silicon (arm64), detected 'x86_64'")
+    #expect(stager.lastFailureReason == "install.sh: HARD-STOP — ntfsgo requires Apple Silicon (arm64), detected 'x86_64'")
 }
 
 @MainActor @Test func retryBypassesTheOneShotGuardAndClearsTheFailureReasonOnSuccess() async {
@@ -156,10 +156,10 @@ final class FakeCLIStaging: CLIStaging {
     // attempt — `attemptStage()` internally blanket-retries a connection-level error up to
     // `connectionRetryAttempts` times on its own (see `CLIAutoStager.swift`), so a permanently-set
     // `stubbedError` legitimately drives multiple calls before `stageIfNeeded()` even returns.
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
     helper.stubbedError = HelperClientError.proxyUnavailable
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
 
     await stager.stageIfNeeded()
     let callsAfterFirstAttempt = helper.calls.count
@@ -184,12 +184,12 @@ private final class DelayingCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func isStagingIsTrueDuringStageExecution() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = DelayingCLIStaging()
     let stager = CLIAutoStager(
         helper: helper,
         checker: checker,
-        bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources")
+        bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources")
     )
 
     var observedStaging = false
@@ -208,9 +208,9 @@ private final class DelayingCLIStaging: CLIStaging {
 // from `lastFailureReason == nil`. The stager now publishes an explicit phase.
 
 @MainActor @Test func phaseStartsIdleAndMovesThroughStagingToSucceeded() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = DelayingCLIStaging()
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"))
     #expect(stager.phase == .idle)
 
     var observedPhase: CLIStagingPhase?
@@ -223,11 +223,11 @@ private final class DelayingCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func phaseFailsWithTheExactInstallScriptOutputOnNonzeroExit() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
-    let output = "helper: refused execution of /tmp/ntfsmac-stage-X/cli-src/install.sh: /private/tmp is not root-owned or is group/world-writable"
+    let output = "helper: refused execution of /tmp/ntfsgo-stage-X/cli-src/install.sh: /private/tmp is not root-owned or is group/world-writable"
     helper.stubbedResult = CommandResult(output: output, exitCode: -1)
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"))
 
     await stager.stageIfNeeded()
 
@@ -237,10 +237,10 @@ private final class DelayingCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func phaseFailsRatherThanStayingIdleWhenTheHelperNeverAnswers() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
     helper.stubbedError = HelperClientError.proxyUnavailable
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
 
     await stager.stageIfNeeded()
 
@@ -252,10 +252,10 @@ private final class DelayingCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func retryFromFailedEndsSucceeded() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
     helper.stubbedResult = CommandResult(output: "boom", exitCode: 1)
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"))
 
     await stager.stageIfNeeded()
     #expect(stager.phase == .failed(reason: "boom"))
@@ -266,7 +266,7 @@ private final class DelayingCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func retryWithoutBundledResourcesFailsVisibly() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let stager = CLIAutoStager(helper: FakeCLIStaging(), checker: checker, bundleResourcesURL: nil)
 
     await stager.retry()
@@ -278,10 +278,10 @@ private final class DelayingCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func resetReturnsToIdle() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
     helper.stubbedResult = CommandResult(output: "boom", exitCode: 1)
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"))
     await stager.stageIfNeeded()
 
     stager.reset()
@@ -333,10 +333,10 @@ private final class DelayingCLIStaging: CLIStaging {
 // that rejected the app (an older helper macOS refused to replace) meant endless password sheets.
 // Waiting for the helper costs no password; setup itself is one approval, one call.
 @MainActor @Test func aFailedSetupCallIsNeverRetriedWithAnotherPasswordPrompt() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
-    helper.stubbedError = HelperClientError.helper("The connection to service named com.khr898.ntfsmac.helper was invalidated.")
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+    helper.stubbedError = HelperClientError.helper("The connection to service named io.github.tigatron.ntfsgo.helper was invalidated.")
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
 
     await stager.stageIfNeeded()
 
@@ -345,10 +345,10 @@ private final class DelayingCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func aHelperThatWontAnswerFailsWithoutAskingForAPassword() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
     helper.reachability = Array(repeating: false, count: 50)
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
 
     await stager.stageIfNeeded()
 
@@ -358,10 +358,10 @@ private final class DelayingCLIStaging: CLIStaging {
 }
 
 @MainActor @Test func aHelperStillStartingIsWaitedForBeforeTheOneSetupCall() async {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo"])
     let helper = FakeCLIStaging()
     helper.reachability = [false, false, true]
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
 
     await stager.stageIfNeeded()
 

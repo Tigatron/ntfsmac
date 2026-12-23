@@ -140,7 +140,7 @@ STUB
   # versions — ext2, ext3, ext4 — Apple diskutil does not distinguish them. The single-token
   # fstype capture grabs only "Linux" and the allow-set rejects the row — the ext equivalent
   # of the NTFS "Microsoft Basic Data" regression. Fixture is the real output shape from
-  # /usr/local/ntfsmac/bin/anylinuxfs list against an ext disk.
+  # /usr/local/ntfsgo/bin/anylinuxfs list against an ext disk.
   cat > "$STUB_DIR/anylinuxfs" <<STUB
 #!/bin/bash
 printf '%s\n' '   1:                       Linux Filesystem              31.5 GB    disk4s1'
@@ -211,7 +211,7 @@ STUB
 }
 
 @test "list_mountable_drives excludes exfat (macOS reads/writes exFAT natively)" {
-  # macOS already supports exFAT read/write, so ntfsmac must not surface exfat partitions —
+  # macOS already supports exFAT read/write, so ntfsgo must not surface exfat partitions —
   # only NTFS (needs write help), ext (unsupported by macOS), and BitLocker are in scope.
   cat > "$STUB_DIR/anylinuxfs" <<STUB
 #!/bin/bash

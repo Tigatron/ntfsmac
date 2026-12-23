@@ -3,14 +3,16 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>com.khr898.ntfsmac</string>
+	<string>io.github.tigatron.ntfsgo</string>
 	<!-- Required for a real .app bundle to launch — Finder/launchd read this to find the binary
-	     inside Contents/MacOS/. Matches the `ntfsmac-gui` executable product in Package.swift and
+	     inside Contents/MacOS/. Matches the `ntfsgo-gui` executable product in Package.swift and
 	     the name build/package-app.sh copies it under. -->
 	<key>CFBundleExecutable</key>
-	<string>ntfsmac-gui</string>
+	<string>ntfsgo-gui</string>
 	<key>CFBundleName</key>
-	<string>ntfsmac</string>
+	<string>NTFSGo</string>
+	<key>CFBundleDisplayName</key>
+	<string>NTFSGo</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<!--
@@ -38,8 +40,8 @@
 	-->
 	<key>SMPrivilegedExecutables</key>
 	<dict>
-		<key>com.khr898.ntfsmac.helper</key>
-		<string>identifier "com.khr898.ntfsmac.helper"</string>
+		<key>io.github.tigatron.ntfsgo.helper</key>
+		<string>identifier "io.github.tigatron.ntfsgo.helper"</string>
 	</dict>
 </dict>
 </plist>

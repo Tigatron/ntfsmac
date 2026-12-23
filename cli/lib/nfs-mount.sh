@@ -35,7 +35,7 @@ load_runtime_alpine_contract() {
     local missing=()
     [[ -z "$lock_lib" ]] && missing+=("lock.sh")
     [[ ! -r "$NFS_MOUNT_LIB_DIR/runtime-alpine.sh" ]] && missing+=("runtime-alpine.sh")
-    echo "mount: FATAL — pinned Alpine runtime metadata is missing (${missing[*]}); reinstall ntfsmac" >&2
+    echo "mount: FATAL — pinned Alpine runtime metadata is missing (${missing[*]}); reinstall ntfsgo" >&2
     return 1
   fi
   # Runtime and source-tree layouts resolve lock.sh from different locations.
@@ -103,7 +103,7 @@ nfs_mount_release_native() {
 # the uid/gid remap and adding all_squash there would change NTFS behavior.
 run_anylinuxfs_mount() {
   if [[ -z "$ANYLINUXFS_BIN" ]]; then
-    echo "mount: FATAL — anylinuxfs binary not found at any known install path (searched: $(resolve_vendor_bin_searched_prefixes)) (try reinstalling: sudo bash install.sh, or 'ntfsmac diagnose')" >&2
+    echo "mount: FATAL — anylinuxfs binary not found at any known install path (searched: $(resolve_vendor_bin_searched_prefixes)) (try reinstalling: sudo bash install.sh, or 'ntfsgo diagnose')" >&2
     return 1
   fi
 
@@ -117,7 +117,7 @@ run_anylinuxfs_mount() {
   local runtime_home
   runtime_home="$(runtime_alpine_resolve_home)"
   runtime_alpine_prepare_cache "$runtime_home" || return 1
-  # ntfsmac's default VM size (T17); never overrides a user's own [krun] values, never blocks.
+  # ntfsgo's default VM size (T17); never overrides a user's own [krun] values, never blocks.
   vm_sizing_apply "$(runtime_alpine_profile_dir "$runtime_home")" "$ANYLINUXFS_BIN" || true
 
   # Auto-eject: if macOS already auto-mounted this partition with its own (read-only) NTFS
@@ -131,7 +131,7 @@ run_anylinuxfs_mount() {
   # keep macOS's read-only mount; then wait for it instead of failing with "already mounted".
   nfs_mount_release_native "$disk_ident" || return 1
 
-  # ntfsmac's transport contract is vmnet-only. Pass the choice explicitly so a stale or
+  # ntfsgo's transport contract is vmnet-only. Pass the choice explicitly so a stale or
   # user-edited anylinuxfs config cannot silently switch this product to gvproxy's loopback
   # frontend while the UI/docs continue claiming a dedicated private /30 path.
   local -a args=(mount "$disk_ident" --net-helper vmnet)
@@ -211,7 +211,7 @@ run_anylinuxfs_mount() {
       && declare -F security_abort_prepared_mount >/dev/null 2>&1; then
       security_abort_prepared_mount "$device" || true
     fi
-    echo "mount: anylinuxfs reported success but no NFS mount is present — treating as failed (try 'ntfsmac diagnose')" >&2
+    echo "mount: anylinuxfs reported success but no NFS mount is present — treating as failed (try 'ntfsgo diagnose')" >&2
     return 1
   fi
 }

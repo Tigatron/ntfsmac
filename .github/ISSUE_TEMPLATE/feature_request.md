@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea or enhancement for ntfsmac
+about: Suggest an idea or enhancement for ntfsgo
 title: "[Feature] "
 labels: enhancement
 assignees: ''
@@ -18,7 +18,7 @@ What you want to happen.
 
 Other approaches or workarounds you've thought about.
 
-## Which part of ntfsmac does this affect?
+## Which part of ntfsgo does this affect?
 
 - [ ] CLI (`cli/`)
 - [ ] GUI menu-bar app (`gui/`)

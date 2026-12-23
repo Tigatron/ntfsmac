@@ -6,7 +6,7 @@ public enum SecurityState: String, Codable, Sendable {
 }
 
 /// Parsed per-session security status (`security-status.sh` output, or the same lines inside
-/// `ntfsmac mount` output). Only fixed tokens ever reach here: no addresses, interfaces, anchors.
+/// `ntfsgo mount` output). Only fixed tokens ever reach here: no addresses, interfaces, anchors.
 public struct SecuritySessionStatus: Codable, Equatable, Sendable {
     public var privateLink: SecurityState
     public var vpnRoute: SecurityState

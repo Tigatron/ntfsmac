@@ -96,7 +96,7 @@ public struct CLIMissingView: View {
                     .frame(width: 28, height: 28)
 
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("ntfsmac").font(.system(size: 13, weight: .semibold))
+                        Text("NTFSGo").font(.system(size: 13, weight: .semibold))
                         Text("Finishing setup…").font(.system(size: 11)).foregroundStyle(Color.accentColor)
                     }
                     Spacer()
@@ -109,7 +109,7 @@ public struct CLIMissingView: View {
                     ProgressView()
                         .controlSize(.regular)
                     VStack(spacing: 4) {
-                        Text("Installing ntfsmac's drive engine…")
+                        Text("Installing NTFSGo's drive engine…")
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(.secondary)
                         Text("macOS asks for your password once to finish. Nothing is downloaded.")
@@ -172,7 +172,7 @@ public struct CLIMissingView: View {
             .frame(width: 28, height: 28)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("ntfsmac").font(.system(size: 13, weight: .semibold))
+                Text("NTFSGo").font(.system(size: 13, weight: .semibold))
                 Text("Setup required").font(.system(size: 11)).foregroundStyle(Color.ntfsRed.opacity(0.75))
             }
             Spacer()

@@ -196,7 +196,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     #expect(data != nil)
     #expect(error == nil)
     #expect(runner.calls.count == 1)
-    #expect(runner.calls[0].executablePath == "\(installPrefix)/bin/ntfsmac")
+    #expect(runner.calls[0].executablePath == "\(installPrefix)/bin/ntfsgo")
     #expect(runner.calls[0].arguments == ["mount", "disk2s1", "/Volumes/Data", "--fs-driver", "ntfs3", "--credential-required-error"])
 }
 
@@ -446,10 +446,10 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
     }
     #expect(data != nil)
     #expect(error == nil)
-    #expect(runner.calls[0].executablePath == "\(homebrewOptPrefix)/bin/ntfsmac")
+    #expect(runner.calls[0].executablePath == "\(homebrewOptPrefix)/bin/ntfsgo")
 }
 
-// Uninstall leaves nothing behind: the now-empty com.khr898.ntfsmac folder the runtime lived in,
+// Uninstall leaves nothing behind: the now-empty io.github.tigatron.ntfsgo folder the runtime lived in,
 // and the helper's own setup working folder, go too.
 @Test func uninstallAlsoRemovesTheRuntimeParentAndTheSetupWorkingFolder() async throws {
     let stagingRoot = try makeStagingRoot()
@@ -460,7 +460,7 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
     let (data, _) = await awaitReply { service.removeDependencies(authorization: testAuth(), reply: $0) }
     #expect(data != nil)
     let parent = (installPrefix as NSString).deletingLastPathComponent
-    #expect(parent == "/Library/Application Support/com.khr898.ntfsmac")
+    #expect(parent == "/Library/Application Support/io.github.tigatron.ntfsgo")
     // rmdir only ever removes an empty folder, so anything else put there is kept.
     #expect(runner.calls.contains(FakeRunner.Call(executablePath: "/bin/rmdir", arguments: [parent])))
     #expect(runner.calls.contains(FakeRunner.Call(executablePath: "/bin/rm", arguments: ["-rf", stagingRoot])))
@@ -487,8 +487,8 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
     #expect(rmPrefixCall != nil)
 }
 
-// D8: the app's runtime and the CLI are separate products. The app never links onto PATH, so its
-// uninstall must never touch the CLI's `/usr/local/bin/ntfsmac` or `/usr/local/ntfsmac`.
+// The app and CLI share per-user state but install separate executables. App
+// uninstall must never touch the CLI's `/usr/local/bin/ntfsgo` or `/usr/local/ntfsgo`.
 @Test func removeDependenciesNeverTouchesTheCLIInstall() async {
     let runner = FakeRunner()
     runner.stubbedResult = CommandResult(output: "", exitCode: 0)
@@ -503,16 +503,18 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
 }
 
 @Test func appRuntimeLivesOutsideTheCLIPrefixAndOffPATH() {
-    #expect(installPrefix == "/Library/Application Support/com.khr898.ntfsmac/runtime")
+    #expect(installPrefix == "/Library/Application Support/io.github.tigatron.ntfsgo/runtime")
+    #expect(legacyHelperStagedPrefix == "/usr/local/ntfsgo")
+    #expect(helperStagingRoot == "/private/var/db/io.github.tigatron.ntfsgo")
     #expect(ntfsmacCandidatePrefixes == [installPrefix])
     #expect(resolveAnylinuxfsPath() == "\(installPrefix)/bin/anylinuxfs")
 }
 
-@Test func appUserStateIsTheAppsOwnFoldersNeverLegacyOrCLIState() {
+@Test func appUserStateIsSharedWithCLIAndIsolatedFromLegacyState() {
     let home = URL(fileURLWithPath: "/Users/someone")
     #expect(HelperService.appUserStatePaths(home: home) == [
-        "/Users/someone/Library/Application Support/ntfsmac-app",
-        "/Users/someone/Library/Logs/ntfsmac-app",
+        "/Users/someone/Library/Application Support/ntfsgo",
+        "/Users/someone/Library/Logs/ntfsgo",
     ])
 }
 
@@ -530,7 +532,7 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
 // MARK: - isValidStageCLIPath (mirrors validateDevice/isValidUnmountTarget's shape-check discipline)
 
 @Test func stageCLIPathAcceptsWellFormedBundleLayout() {
-    #expect(isValidStageCLIPath("/Applications/ntfsmac.app/Contents/Resources/cli-src/install.sh"))
+    #expect(isValidStageCLIPath("/Applications/NTFSGo.app/Contents/Resources/cli-src/install.sh"))
 }
 
 @Test func stageCLIPathRejectsRelativePath() {
@@ -538,12 +540,12 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
 }
 
 @Test func stageCLIPathRejectsTraversal() {
-    #expect(!isValidStageCLIPath("/Applications/ntfsmac.app/Contents/Resources/cli-src/../../../etc/install.sh"))
+    #expect(!isValidStageCLIPath("/Applications/NTFSGo.app/Contents/Resources/cli-src/../../../etc/install.sh"))
 }
 
 @Test func stageCLIPathRejectsWrongSuffix() {
     #expect(!isValidStageCLIPath("/tmp/evil.sh"))
-    #expect(!isValidStageCLIPath("/Applications/ntfsmac.app/Contents/Resources/install.sh"))
+    #expect(!isValidStageCLIPath("/Applications/NTFSGo.app/Contents/Resources/install.sh"))
 }
 
 // MARK: - HelperService.stageCLI
@@ -685,7 +687,7 @@ private func makeStagingRoot() throws -> String {
 @Test func stagingRootDefaultIsNotUnderTmp() {
     // Issue #29: /tmp is sticky world-writable (1777), so the root-path check rightly refused
     // to execute anything staged beneath it and first-run setup never finished.
-    #expect(helperStagingRoot == "/private/var/db/com.khr898.ntfsmac")
+    #expect(helperStagingRoot == "/private/var/db/io.github.tigatron.ntfsgo")
     #expect(!helperStagingRoot.hasPrefix("/tmp"))
     #expect(!helperStagingRoot.hasPrefix("/private/tmp"))
     #expect(!helperStagingRoot.hasPrefix("/var/folders"))
@@ -1152,7 +1154,7 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
     errors["teardown"] = reply { service.teardown(sessionID: nil, authorization: auth, reply: $0) }.error
     errors["removeDependencies"] = reply { service.removeDependencies(authorization: auth, reply: $0) }.error
     errors["uninstallHelper"] = reply { service.uninstallHelper(authorization: auth, reply: $0) }.error
-    errors["stageCLI"] = reply { service.stageCLI(installScriptPath: "/Applications/ntfsmac.app/Contents/Resources/cli-src/install.sh", authorization: auth, reply: $0) }.error
+    errors["stageCLI"] = reply { service.stageCLI(installScriptPath: "/Applications/NTFSGo.app/Contents/Resources/cli-src/install.sh", authorization: auth, reply: $0) }.error
     return errors
 }
 
@@ -1253,8 +1255,8 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
     let result = reply { service.unmountAll(targets: ["disk2s1", "/Volumes/Data"], authorization: testAuth(), reply: $0) }
     #expect(result.error == nil)
     #expect(runner.calls == [
-        .init(executablePath: "/opt/test-prefix/bin/ntfsmac", arguments: ["unmount", "disk2s1"]),
-        .init(executablePath: "/opt/test-prefix/bin/ntfsmac", arguments: ["unmount", "/Volumes/Data"]),
+        .init(executablePath: "/opt/test-prefix/bin/ntfsgo", arguments: ["unmount", "disk2s1"]),
+        .init(executablePath: "/opt/test-prefix/bin/ntfsgo", arguments: ["unmount", "/Volumes/Data"]),
         .init(executablePath: "/opt/test-prefix/libexec/ntfsmac/lib/pf-teardown.sh", arguments: []),
     ])
     let decoded = try JSONDecoder().decode(CommandResult.self, from: try #require(result.data))
@@ -1263,8 +1265,8 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
 
 @Test func everyRightDemandsAFreshAdminApproval() {
     #expect(PrivilegedOperation.allCases.map(\.rightName) == [
-        "com.khr898.ntfsmac.mount", "com.khr898.ntfsmac.unmount", "com.khr898.ntfsmac.install",
-        "com.khr898.ntfsmac.remove", "com.khr898.ntfsmac.uninstall", "com.khr898.ntfsmac.teardown",
+        "io.github.tigatron.ntfsgo.mount", "io.github.tigatron.ntfsgo.unmount", "io.github.tigatron.ntfsgo.install",
+        "io.github.tigatron.ntfsgo.remove", "io.github.tigatron.ntfsgo.uninstall", "io.github.tigatron.ntfsgo.teardown",
     ])
     #expect(OperationRights.matchesRule(PrivilegedOperation.ruleDefinition))
     // A pre-created right with any weaker field must not be trusted.
@@ -1310,16 +1312,16 @@ struct FakeCodeInspector: ClientCodeInspecting {
     func inspect(auditToken: audit_token_t, expectedIdentifier: String) -> ClientCodeInfo? { info }
 }
 
-private let goodExe = URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/MacOS/ntfsmac")
+private let goodExe = URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/MacOS/ntfsgo-gui")
 private let goodEmbedded = URL(fileURLWithPath:
-    "/Applications/ntfsmac.app/Contents/Library/LaunchServices/com.khr898.ntfsmac.helper")
+    "/Applications/NTFSGo.app/Contents/Library/LaunchServices/io.github.tigatron.ntfsgo.helper")
 private let helperDigest = Data(repeating: 0xAB, count: 32)
 
 private func policy(info: ClientCodeInfo?,
                     runningDigest: Data? = helperDigest,
                     files: [URL: Data] = [goodEmbedded: helperDigest]) -> ClientCallerPolicy {
-    ClientCallerPolicy(expectedIdentifier: "com.khr898.ntfsmac",
-                       helperLabel: "com.khr898.ntfsmac.helper",
+    ClientCallerPolicy(expectedIdentifier: "io.github.tigatron.ntfsgo",
+                       helperLabel: "io.github.tigatron.ntfsgo.helper",
                        runningHelperDigest: runningDigest,
                        inspector: FakeCodeInspector(info: info),
                        digestOfFile: { files[$0] })
@@ -1356,9 +1358,9 @@ private func policy(info: ClientCodeInfo?,
 }
 
 @Test func callerPolicyRejectsNonBundleExecutable() {
-    let loose = URL(fileURLWithPath: "/tmp/evil/ntfsmac")
+    let loose = URL(fileURLWithPath: "/tmp/evil/ntfsgo")
     let p = policy(info: ClientCodeInfo(signatureValid: true, mainExecutable: loose),
-                   files: [URL(fileURLWithPath: "/tmp/Library/LaunchServices/com.khr898.ntfsmac.helper"): helperDigest])
+                   files: [URL(fileURLWithPath: "/tmp/Library/LaunchServices/io.github.tigatron.ntfsgo.helper"): helperDigest])
     #expect(p.accepts(auditToken: audit_token_t()) == false)
 }
 
@@ -1368,13 +1370,13 @@ private func policy(info: ClientCodeInfo?,
 }
 
 @Test func embeddedHelperPathRequiresAppBundleLayout() {
-    #expect(embeddedHelperURL(forClientExecutable: goodExe, helperLabel: "com.khr898.ntfsmac.helper") == goodEmbedded)
-    for bad in ["/usr/local/bin/ntfsmac",
-                "/Applications/ntfsmac/Contents/MacOS/ntfsmac",
-                "/Applications/ntfsmac.app/MacOS/ntfsmac",
-                "/Applications/ntfsmac.app/Contents/Resources/ntfsmac"] {
+    #expect(embeddedHelperURL(forClientExecutable: goodExe, helperLabel: "io.github.tigatron.ntfsgo.helper") == goodEmbedded)
+    for bad in ["/usr/local/bin/ntfsgo",
+                "/Applications/ntfsgo/Contents/MacOS/ntfsgo-gui",
+                "/Applications/NTFSGo.app/MacOS/ntfsgo-gui",
+                "/Applications/NTFSGo.app/Contents/Resources/ntfsgo"] {
         #expect(embeddedHelperURL(forClientExecutable: URL(fileURLWithPath: bad),
-                                  helperLabel: "com.khr898.ntfsmac.helper") == nil, "\(bad)")
+                                  helperLabel: "io.github.tigatron.ntfsgo.helper") == nil, "\(bad)")
     }
 }
 
@@ -1393,7 +1395,7 @@ private func policy(info: ClientCodeInfo?,
 }
 
 @Test func systemInspectorRejectsThisTestProcessAsTheApp() {
-    // The test runner isn't signed as com.khr898.ntfsmac, so the real inspector must not call it valid.
+    // The test runner isn't signed as io.github.tigatron.ntfsgo, so the real inspector must not call it valid.
     var token = audit_token_t()
     var size = mach_msg_type_number_t(MemoryLayout<audit_token_t>.size / MemoryLayout<natural_t>.size)
     let kr = withUnsafeMutablePointer(to: &token) {
@@ -1402,7 +1404,7 @@ private func policy(info: ClientCodeInfo?,
         }
     }
     #expect(kr == KERN_SUCCESS)
-    let info = SystemClientCodeInspector().inspect(auditToken: token, expectedIdentifier: "com.khr898.ntfsmac")
+    let info = SystemClientCodeInspector().inspect(auditToken: token, expectedIdentifier: "io.github.tigatron.ntfsgo")
     #expect(info?.signatureValid != true)
 }
 
@@ -1491,12 +1493,12 @@ final class SlowRunner: PrivilegedCommandRunning, @unchecked Sendable {
     exportAppProductDirectories(home: URL(fileURLWithPath: "/Users/someone"))
     let env = ProcessInfo.processInfo.environment
     #expect(env["NTFSMAC_PRODUCT"] == "app")
-    #expect(env["NTFSMAC_PROFILE_DIR"] == "/Users/someone/Library/Application Support/ntfsmac-app")
-    #expect(env["NTFSMAC_LOG_DIR"] == "/Users/someone/Library/Logs/ntfsmac-app")
+    #expect(env["NTFSMAC_PROFILE_DIR"] == "/Users/someone/Library/Application Support/ntfsgo")
+    #expect(env["NTFSMAC_LOG_DIR"] == "/Users/someone/Library/Logs/ntfsgo")
     unsetenv("NTFSMAC_PRODUCT"); unsetenv("NTFSMAC_PROFILE_DIR"); unsetenv("NTFSMAC_LOG_DIR")
 }
 
-// MARK: - D10: an update removes the CLI tree older app versions staged at /usr/local/ntfsmac
+// MARK: - D10: an update removes the CLI tree older app versions staged at /usr/local/ntfsgo
 
 private func stageWithLegacyPrefix(marker: Bool, mounted: Bool) async throws -> (FakeRunner, String) {
     let (scriptPath, treeHash) = try makeStagedInstallScript()
@@ -1538,7 +1540,7 @@ private func stageWithLegacyPrefix(marker: Bool, mounted: Bool) async throws -> 
 }
 
 @Test func legacyStagedPrefixIsTheOldFixedCLIPrefix() {
-    #expect(legacyHelperStagedPrefix == "/usr/local/ntfsmac")
+    #expect(legacyHelperStagedPrefix == "/usr/local/ntfsgo")
 }
 
 // Regression: Foundation's resolvingSymlinksInPath() turns "/private/var/..." back into
@@ -1576,12 +1578,12 @@ private func stageWithLegacyPrefix(marker: Bool, mounted: Bool) async throws -> 
 // like a separate CLI install. A right written by an older helper keeps its old prompt, so the
 // helper rewrites a right whose stored prompt is out of date.
 @Test func theSetupPromptDescribesFinishingSetup() {
-    #expect(PrivilegedOperation.install.prompt == "ntfsmac wants to finish setting up.")
+    #expect(PrivilegedOperation.install.prompt == "NTFSGo wants to finish setting up.")
 }
 
 @Test func aRightWithAnOutdatedPromptIsRewritten() {
     var stored = PrivilegedOperation.ruleDefinition
-    stored["default-prompt"] = ["": "ntfsmac wants to install its command-line tools."]
+    stored["default-prompt"] = ["": "NTFSGo wants to install its command-line tools."]
     #expect(OperationRights.needsRewrite(stored: stored, for: .install))
 
     stored["default-prompt"] = ["": PrivilegedOperation.install.prompt]
@@ -1599,7 +1601,7 @@ private func stageWithLegacyPrefix(marker: Bool, mounted: Bool) async throws -> 
     #expect(isValidUnmountTarget(path))
     #expect(!isValidMountPoint("/Volumes/研发/../秘密"))
     #expect(!isValidUnmountTarget("/Volumes/旧盘/$(id)"))
-    #expect(isValidStageCLIPath("/应用 软件/ntfsmac.app/Contents/Resources/cli-src/install.sh"))
+    #expect(isValidStageCLIPath("/应用 软件/NTFSGo.app/Contents/Resources/cli-src/install.sh"))
     let runner = FakeRunner()
     let service = HelperService(
         authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner

@@ -1,10 +1,10 @@
 #!/bin/bash
-# build/update-tap.sh — point the khr898/ntfsmac tap at a new release (T22).
+# build/update-tap.sh — point a local ntfsgo tap checkout at a release of Tigatron/ntfsmac.
 #
 #   build/update-tap.sh --tap <tap checkout> --version <X.Y.BUILD> \
-#     --cli <ntfsmac-cli-vVERSION.tar.gz> --dmg <ntfsmac-gui-vVERSION.dmg>
+#     --cli <ntfsgo-cli-vVERSION.tar.gz> --dmg <NTFSGo.dmg>
 #
-# Rewrites Formula/ntfsmac.rb (url, sha256; its version comes from the url) and Casks/ntfsmac.rb
+# Rewrites Formula/ntfsgo.rb (url, sha256; its version comes from the url) and Casks/ntfsgo.rb
 # (version, sha256) from the exact files attached to the GitHub release. Checks the CLI tarball
 # ships the bundled guest and not the GPL source bundle. Edits the tap checkout only: review,
 # commit and push it yourself.
@@ -41,18 +41,18 @@ main() {
   [[ -n "$tap" && -n "$version" && -n "$cli" && -n "$dmg" ]] || { usage; exit 1; }
 
   [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || die "version must be MAJOR.MINOR.BUILD, got '$version'"
-  local formula="$tap/Formula/ntfsmac.rb" cask="$tap/Casks/ntfsmac.rb"
-  [[ -f "$formula" && -f "$cask" ]] || die "$tap has no Formula/ntfsmac.rb and Casks/ntfsmac.rb"
+  local formula="$tap/Formula/ntfsgo.rb" cask="$tap/Casks/ntfsgo.rb"
+  [[ -f "$formula" && -f "$cask" ]] || die "$tap has no Formula/ntfsgo.rb and Casks/ntfsgo.rb"
   [[ -f "$cli" && -f "$dmg" ]] || die "release artifacts not found"
-  [[ "$(basename "$cli")" == "ntfsmac-cli-v$version.tar.gz" ]] || die "$(basename "$cli") is not the CLI tarball for $version"
-  [[ "$(basename "$dmg")" == "ntfsmac-gui-v$version.dmg" ]] || die "$(basename "$dmg") is not the DMG for $version"
+  [[ "$(basename "$cli")" == "ntfsgo-cli-v$version.tar.gz" ]] || die "$(basename "$cli") is not the CLI tarball for $version"
+  [[ "$(basename "$dmg")" == "NTFSGo.dmg" ]] || die "$(basename "$dmg") is not the DMG for $version"
 
   # T16c: the release must carry the guest the first mount unpacks offline, and never the source bundle.
   local listing
   listing="$(tar -tzf "$cli")" || die "$cli is not a readable tarball"
   grep -qE '^(\./)?vendor/guest/guest\.tar\.xz$' <<<"$listing" || die "the CLI tarball has no bundled guest"
   grep -qE '^(\./)?build/guest\.lock$' <<<"$listing" || die "the CLI tarball has no build/guest.lock"
-  if grep -qF 'ntfsmac-guest-source' <<<"$listing"; then
+  if grep -qF 'ntfsgo-guest-source' <<<"$listing"; then
     die "the CLI tarball carries the guest source bundle; attach it to the release on its own"
   fi
 
@@ -66,11 +66,13 @@ main() {
   local scratch="$UPDATE_TAP_SCRATCH"
   cp "$formula" "$scratch/formula.rb"
   cp "$cask" "$scratch/cask.rb"
-  replace_once "$scratch/formula.rb" '  url "https:\/\/github\.com\/khr898\/ntfsmac\/releases\/download\/[^"]*"' \
-    "  url \"https://github.com/khr898/ntfsmac/releases/download/v$version/ntfsmac-cli-v$version.tar.gz\""
+  replace_once "$scratch/formula.rb" '  url "https:\/\/github\.com\/Tigatron\/ntfsmac\/releases\/download\/[^"]*"' \
+    "  url \"https://github.com/Tigatron/ntfsmac/releases/download/v$version/ntfsgo-cli-v$version.tar.gz\""
   # The url carries the full version, so brew audit --strict calls an explicit one redundant.
   perl -ni -e 'print unless /^  version "[^"]*"$/' "$scratch/formula.rb"
   replace_once "$scratch/formula.rb" '  sha256 "[0-9a-f]{64}"' "  sha256 \"$cli_sha\""
+  grep -Fxq '  url "https://github.com/Tigatron/ntfsmac/releases/download/v#{version}/NTFSGo.dmg"' "$scratch/cask.rb" \
+    || die "the cask must download NTFSGo.dmg from Tigatron/ntfsmac"
   replace_once "$scratch/cask.rb" '  version "[^"]*"' "  version \"$version\""
   replace_once "$scratch/cask.rb" '  sha256 "[0-9a-f]{64}"' "  sha256 \"$dmg_sha\""
   cp "$scratch/formula.rb" "$formula"

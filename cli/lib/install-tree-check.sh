@@ -75,9 +75,9 @@ ntfsmac_insecure_tree_component() {
 ntfsmac_assert_tree_not_world_writable() {
   local offending
   if ! offending="$(ntfsmac_insecure_tree_component "$1" "${SUDO_UID:-0}")"; then
-    echo "ntfsmac: refusing to run as root — $offending can be modified by another account" >&2
+    echo "ntfsgo: refusing to run as root — $offending can be modified by another account" >&2
     echo "  (it must be owned by root or by you, and not group/world-writable except by wheel/admin)." >&2
-    echo "  Reinstall ntfsmac or fix the permissions, e.g.: sudo chmod go-w '$offending'" >&2
+    echo "  Reinstall ntfsgo or fix the permissions, e.g.: sudo chmod go-w '$offending'" >&2
     return 1
   fi
 }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/live/drive-gate.sh — the T16 drive gate for one drive, run by the maintainer as their own
-# user. ntfsmac asks for the password at each mount/unmount (sudo -k by design).
+# user. ntfsgo asks for the password at each mount/unmount (sudo -k by design).
 #
 #   tests/live/drive-gate.sh --disk diskXsY [--fs-driver ntfs-3g|ntfs3] [--mode rw|ro|unplug]
 #
@@ -12,7 +12,7 @@
 #           plug it back in, find it again (even if renumbered), remount, remove the partial file,
 #           unmount
 #
-# Data rule: the gate writes only inside <mount point>/.ntfsmac-gate-<uuid>/ and removes only that
+# Data rule: the gate writes only inside <mount point>/.ntfsgo-gate-<uuid>/ and removes only that
 # folder (gate_remove_work_dir refuses any other path). Existing files are listed and read, never
 # changed. Output: fixed result tokens and counts only — no volume label, mount path or file names.
 set -uo pipefail
@@ -35,12 +35,12 @@ gate_result() {
   return 0
 }
 
-# gate_work_dir_ok <mount point> <dir> — true only for <mount point>/.ntfsmac-gate-<UUID>.
+# gate_work_dir_ok <mount point> <dir> — true only for <mount point>/.ntfsgo-gate-<UUID>.
 gate_work_dir_ok() {
   local mp="$1" dir="$2" name
   [[ -n "$mp" && -n "$dir" && "$dir" == "$mp/"* ]] || return 1
   name="${dir#"$mp/"}"
-  [[ "$name" =~ ^\.ntfsmac-gate-${GATE_UUID_RE}$ ]]
+  [[ "$name" =~ ^\.ntfsgo-gate-${GATE_UUID_RE}$ ]]
 }
 
 # gate_remove_work_dir <mount point> <dir> — removes the gate's own folder and nothing else.
@@ -125,7 +125,7 @@ gate_read_existing() {
   while IFS= read -r -d '' f; do
     (( read + failed < 5 )) || break
     if /bin/dd if="$f" of=/dev/null bs=1m count=8 2>/dev/null; then read=$((read + 1)); else failed=$((failed + 1)); fi
-  done < <(/usr/bin/find "$mp" -maxdepth 3 -type f ! -path "*/.ntfsmac-gate-*" -print0 2>/dev/null)
+  done < <(/usr/bin/find "$mp" -maxdepth 3 -type f ! -path "*/.ntfsgo-gate-*" -print0 2>/dev/null)
   if (( read > 0 && failed == 0 )); then
     gate_result PASS "$GATE_DRIVER reads existing files ($read checked)"
   else
@@ -140,8 +140,8 @@ gate_rw() {
   gate_result PASS "$GATE_DRIVER mount"
   gate_transport
   gate_list "$mp"
-  work="$mp/.ntfsmac-gate-$(/usr/bin/uuidgen)"
-  src="$(mktemp "${TMPDIR:-/tmp}/ntfsmac-gate-src.XXXXXX")"
+  work="$mp/.ntfsgo-gate-$(/usr/bin/uuidgen)"
+  src="$(mktemp "${TMPDIR:-/tmp}/ntfsgo-gate-src.XXXXXX")"
   /bin/dd if=/dev/urandom of="$src" bs=1m count=64 2>/dev/null
   sum_before="$(gate_sha "$src")"
   if mkdir "$work" && cp "$src" "$work/test.bin" && /bin/sync; then
@@ -257,7 +257,7 @@ gate_unplug() {
   gate_transport
   uuid="$(gate_disk_uuid)" || uuid=""
   [[ -n "$uuid" ]] || { gate_result FAIL "could not identify $GATE_DISK well enough to find it after a re-plug"; gate_unmount; return; }
-  work="$mp/.ntfsmac-gate-$(/usr/bin/uuidgen)"
+  work="$mp/.ntfsgo-gate-$(/usr/bin/uuidgen)"
   mkdir "$work" || { gate_result FAIL "$GATE_DRIVER could not create the gate folder"; return; }
   /bin/dd if=/dev/zero of="$work/big.bin" bs=1m count=4096 2>/dev/null &
   writer=$!
@@ -313,18 +313,18 @@ gate_main() {
   [[ "$GATE_DISK" =~ ^disk[0-9]+(s[0-9]+)?$ ]] || gate_die "invalid --disk (expected diskN or diskNsM)"
   [[ "$GATE_DRIVER" == "ntfs-3g" || "$GATE_DRIVER" == "ntfs3" ]] || gate_die "invalid --fs-driver (ntfs-3g or ntfs3)"
   [[ "$mode" == "rw" || "$mode" == "ro" || "$mode" == "unplug" ]] || gate_die "invalid --mode (rw, ro or unplug)"
-  [[ "${NTFSMAC_GATE_EUID:-$(id -u)}" -ne 0 ]] || gate_die "run as your user, not root (ntfsmac asks for the password itself)"
+  [[ "${NTFSMAC_GATE_EUID:-$(id -u)}" -ne 0 ]] || gate_die "run as your user, not root (ntfsgo asks for the password itself)"
   if [[ -z "${NTFSMAC_GATE_NTFSMAC_BIN:-}" ]]; then
     # Two installs (e.g. an old Homebrew formula and install.sh's /usr/local/bin) would silently
     # gate whichever comes first on PATH, so make the user pick one.
     local found
-    found="$(type -ap ntfsmac | while IFS= read -r p; do realpath "$p"; done | sort -u | wc -l | tr -d ' ')"
-    (( found <= 1 )) || gate_die "more than one ntfsmac is on PATH; set NTFSMAC_GATE_NTFSMAC_BIN to the one to test"
+    found="$(type -ap ntfsgo | while IFS= read -r p; do realpath "$p"; done | sort -u | wc -l | tr -d ' ')"
+    (( found <= 1 )) || gate_die "more than one ntfsgo is on PATH; set NTFSMAC_GATE_NTFSMAC_BIN to the one to test"
   fi
-  GATE_NTFSMAC="${NTFSMAC_GATE_NTFSMAC_BIN:-$(command -v ntfsmac || true)}"
-  [[ -x "$GATE_NTFSMAC" ]] || gate_die "ntfsmac is not installed"
+  GATE_NTFSMAC="${NTFSMAC_GATE_NTFSMAC_BIN:-$(command -v ntfsgo || true)}"
+  [[ -x "$GATE_NTFSMAC" ]] || gate_die "ntfsgo is not installed"
   printf 'drive-gate: using %s\n' "$GATE_NTFSMAC"
-  gate_mounted && gate_die "$GATE_DISK is already mounted by ntfsmac; unmount it first"
+  gate_mounted && gate_die "$GATE_DISK is already mounted by ntfsgo; unmount it first"
 
   GATE_MODE="$mode"
   printf 'drive-gate: %s, %s, mode %s\n' "$GATE_DISK" "$GATE_DRIVER" "$mode"

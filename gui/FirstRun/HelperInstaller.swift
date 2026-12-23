@@ -3,7 +3,7 @@ import ServiceManagement
 import HelperShared
 import os.log
 
-private let helperInstallerLog = Logger(subsystem: "com.khr898.ntfsmac", category: "HelperInstaller")
+private let helperInstallerLog = Logger(subsystem: "io.github.tigatron.ntfsgo", category: "HelperInstaller")
 
 /// Outcome of a real `SMJobBless` attempt (PLAN.md §3, L4/L5 — SMJobBless/ad-hoc signing is a
 /// HARD-STOP, never deviate to `SMAppService` or a raw `sudo` shell-out).
@@ -343,7 +343,7 @@ public final class HelperInstaller: ObservableObject {
     /// macOS won't replace an installed helper whose build number is higher than this app's, and
     /// that older helper refuses this app. Reinstalling can't fix it, so it's a failure the user
     /// resolves once (README Troubleshooting) instead of a password prompt on every menu open.
-    public static let olderHelperKeptMessage = "An older ntfsmac helper is still installed and macOS won't replace it. Remove it as described under Troubleshooting in the README, then press Retry."
+    public static let olderHelperKeptMessage = "An older NTFSGo helper is still installed and macOS won't replace it. Remove it as described under Troubleshooting in the README, then press Retry."
 
     public func install() async {
         guard state != .installing else { return }

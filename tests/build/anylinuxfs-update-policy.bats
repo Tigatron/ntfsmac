@@ -21,7 +21,7 @@ setup() {
   touch "$FIXTURE/share/alpine/.keep"
 
   git -C "$FIXTURE" init -q
-  git -C "$FIXTURE" config user.name "ntfsmac tests"
+  git -C "$FIXTURE" config user.name "ntfsgo tests"
   git -C "$FIXTURE" config user.email "tests@example.invalid"
   git -C "$FIXTURE" remote add origin https://github.com/nohajc/anylinuxfs.git
   git -C "$FIXTURE" add .

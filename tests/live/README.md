@@ -6,18 +6,18 @@ serial numbers, IP addresses, interface names or usernames.
 
 | Script | What it checks |
 |---|---|
-| `verify-nfs-transport.sh` | every ntfsmac mount is vmnet-routed, private, `soft`, with no loopback listener |
+| `verify-nfs-transport.sh` | every ntfsgo mount is vmnet-routed, private, `soft`, with no loopback listener |
 | `verify-security-transaction.sh` | the PF/route security transaction for an active mount |
 | `perf-measure.sh` | memory, CPU, process starts, mount latency and throughput for one mount |
 | `throughput-matrix.sh` | one-knob-at-a-time transfer-speed matrix (bench only) |
-| `drive-gate.sh` | T16 drive gate for one drive: mount, transport, list, write/cold read-back, unplug (writes only its own `.ntfsmac-gate-<uuid>/`) |
+| `drive-gate.sh` | T16 drive gate for one drive: mount, transport, list, write/cold read-back, unplug (writes only its own `.ntfsgo-gate-<uuid>/`) |
 | `verify-trim.sh` | a first-booted guest rootfs is pruned, complete and links cleanly (read-only) |
 
 ## perf-measure
 
 Run as your own user (not `sudo`). It asks for a password only for `purge` (cold-cache reads)
 and for `--remount`. Each run appends one JSON line to `next_ver/perf/runs.jsonl` and prints a
-summary table. Use a drive that ntfsmac already has mounted.
+summary table. Use a drive that ntfsgo already has mounted.
 
 Process starts (`pids`) are counted from 1-second `ps` samples, so a `list` process that lives
 for less than a second can be missed. Treat the count as a lower bound.
@@ -33,8 +33,8 @@ tests/live/perf-measure.sh --disk disk4s2 --scenario b_popover_closed
 tests/live/perf-measure.sh --disk disk4s2 --scenario c_popover_open
 ```
 
-Throughput and latency (needs 3 GiB free; writes only to `ntfsmac-bench/run-<uuid>/` on the volume
-and deletes it afterwards, plus `ntfsmac-bench/` itself if the run created it). The default workload
+Throughput and latency (needs 3 GiB free; writes only to `ntfsgo-bench/run-<uuid>/` on the volume
+and deletes it afterwards, plus `ntfsgo-bench/` itself if the run created it). The default workload
 is 2 GiB sequential + 5,000 × 16 KiB files; shrink it for a slow drive with
 `NTFSMAC_PERF_SEQ_MIB=512 NTFSMAC_PERF_SMALL_COUNT=1000`. Each JSON line records the workload
 size, so only compare runs with the same `workload`:
@@ -57,7 +57,7 @@ in the report if they aren't.
 ## throughput-matrix
 
 Only ever run it against an NTFS drive you have marked as disposable: the `async` (K6) and
-`ntfs3` (K7) variants can lose data if the drive is unplugged. Variants that ntfsmac doesn't
+`ntfs3` (K7) variants can lose data if the drive is unplugged. Variants that ntfsgo doesn't
 expose yet are mounted with `anylinuxfs mount` directly, which skips the PF/route transaction:
 keep any VPN off while it runs. It restores your anylinuxfs vCPU/RAM settings and remounts the
 drive normally at the end.
@@ -88,7 +88,7 @@ sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable --knobs K10 --k
 Before `async` can be recommended for the opt-in Performance profile:
 
 1. Mount the disposable drive with the async variant (`--knobs K6`, or once T19 lands
-   `ntfsmac mount --performance diskXsY`).
+   `ntfsgo mount --performance diskXsY`).
 2. Start a large copy onto it (`dd if=/dev/zero of=/Volumes/<vol>/big bs=1m count=4096`).
 3. Unplug the drive mid-copy. The Mac must not panic (`soft` NFS).
 4. Plug it back in. Record whether macOS/ntfs-3g reports it dirty, whether `ntfsfix -n` (in the

@@ -102,7 +102,7 @@ build() {
 }
 
 @test "build-guest: a cache built for another runtime version is a HARD-STOP" {
-  printf 'ntfsmac-alpine-v2|other' > "$CACHE/rootfs.ver"
+  printf 'ntfsgo-alpine-v2|other' > "$CACHE/rootfs.ver"
   build
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]] || false
@@ -179,7 +179,7 @@ build() {
 }
 
 @test "build-guest: a guest holding a macOS temp-directory path (a build path in a binary) is a HARD-STOP" {
-  printf 'panic at /private/var/folders/xy/abc123/T/ntfsmac-build/src/lib.rs\n' > "$CACHE/rootfs/etc/leak.bin"
+  printf 'panic at /private/var/folders/xy/abc123/T/ntfsgo-build/src/lib.rs\n' > "$CACHE/rootfs/etc/leak.bin"
   build
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]] || false

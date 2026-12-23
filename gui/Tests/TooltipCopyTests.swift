@@ -17,7 +17,7 @@ func everyTooltipControlHasConciseCopy(control: TooltipCopy.Control) {
     (.mountedReadOnly, "At least one mounted drive is read-only"),
     (.mountedReadOnlyDirty, "At least one mounted NTFS drive has an unclean journal"),
     (.mountedUnknown, "Mounted state needs independent host verification"),
-    (.error, "ntfsmac needs attention"),
+    (.error, "NTFSGo needs attention"),
 ])
 func everyMountStateHasDistinctStatusHelp(argument: (MountState, String)) {
     #expect(TooltipCopy.status(for: argument.0) == argument.1)

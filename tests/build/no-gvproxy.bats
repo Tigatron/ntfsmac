@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# tests/build/no-gvproxy.bats — gvproxy is neither built nor shipped. Every ntfsmac mount passes
+# tests/build/no-gvproxy.bats — gvproxy is neither built nor shipped. Every ntfsgo mount passes
 # `--net-helper vmnet` (cli/lib/nfs-mount.sh) and the first-boot guest setup uses libkrun TSI, so
 # anylinuxfs never starts gvproxy. Stale copies left by older builds or installs are removed.
 

@@ -35,7 +35,7 @@ public enum TooltipCopy {
         case .showSecurity:
             "Show security status"
         case .quit:
-            "Quit ntfsmac and tear down its private network"
+            "Quit NTFSGo and tear down its private network"
         }
     }
 
@@ -79,14 +79,14 @@ public enum TooltipCopy {
         case .mountedReadOnly: "At least one mounted drive is read-only"
         case .mountedReadOnlyDirty: "At least one mounted NTFS drive has an unclean journal"
         case .mountedUnknown: "Mounted state needs independent host verification"
-        case .error: "ntfsmac needs attention"
+        case .error: "NTFSGo needs attention"
         }
     }
 
     public static func diagnosticExplanation(for rowID: String) -> String {
         switch rowID {
         case "binaries":
-            "The four runtime components required by ntfsmac"
+            "The four runtime components required by NTFSGo"
         case "quarantine":
             "Whether macOS quarantine can block a required runtime component"
         case "kernel":

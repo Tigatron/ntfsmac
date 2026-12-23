@@ -14,13 +14,13 @@ let helperInfoPlistPath = packageDir.appendingPathComponent("helper/Info.plist")
 let helperLaunchdPlistPath = packageDir.appendingPathComponent("helper/launchd.plist").path
 
 let package = Package(
-    name: "ntfsmac-gui",
+    name: "ntfsgo",
     platforms: [.macOS(.v13)],
     products: [
         .library(name: "HelperShared", targets: ["HelperShared"]),
-        .executable(name: "ntfsmac-helper", targets: ["ntfsmac-helper"]),
+        .executable(name: "ntfsgo-helper", targets: ["ntfsgo-helper"]),
         .library(name: "NtfsmacGUI", targets: ["NtfsmacGUI"]),
-        .executable(name: "ntfsmac-gui", targets: ["ntfsmac-gui"]),
+        .executable(name: "ntfsgo-gui", targets: ["ntfsgo-gui"]),
     ],
     targets: [
         .target(
@@ -30,7 +30,7 @@ let package = Package(
             sources: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "IdleExit.swift"]
         ),
         .executableTarget(
-            name: "ntfsmac-helper",
+            name: "ntfsgo-helper",
             dependencies: ["HelperShared"],
             path: "helper",
             exclude: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "IdleExit.swift", "Info.plist", "launchd.plist", "Tests"],
@@ -39,7 +39,7 @@ let package = Package(
             // its Mach-O sections, not from a plist file sitting next to it on disk — these two
             // sectcreate flags are what make helper/Info.plist's SMAuthorizedClients and
             // helper/launchd.plist's Label/MachServices actually reachable once this binary is
-            // copied into ntfsmac.app/Contents/Library/LaunchServices/ (build/package-app.sh).
+            // copied into NTFSGo.app/Contents/Library/LaunchServices/ (build/package-app.sh).
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker", "-sectcreate",
@@ -90,7 +90,7 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "ntfsmac-gui",
+            name: "ntfsgo-gui",
             dependencies: ["NtfsmacGUI"],
             path: "gui",
             exclude: [

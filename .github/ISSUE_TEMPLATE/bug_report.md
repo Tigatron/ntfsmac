@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem with ntfsmac
+about: Report a problem with ntfsgo
 title: "[Bug] "
 labels: bug
 assignees: ''
@@ -12,7 +12,7 @@ A clear, concise description of what's wrong.
 
 ## Steps to reproduce
 
-1. Run `ntfsmac ...`
+1. Run `ntfsgo ...`
 2. ...
 3. See error
 
@@ -29,14 +29,14 @@ What actually happened. Include full terminal output/error messages if possible.
 Please run and paste the output of:
 
 ```
-ntfsmac diagnose
+ntfsgo diagnose
 ```
 
 ## Environment
 
 - macOS version:
 - Mac model / chip (must be Apple Silicon — Intel is not supported):
-- ntfsmac version (`ntfsmac --version` or the tag/commit you built from):
+- ntfsgo version (`ntfsgo diagnose` or the tag/commit you built from):
 - Install method: Homebrew tap / built from source / GUI DMG
 - NTFS driver used (ntfs-3g default, or `--fs-driver ntfs3`):
 

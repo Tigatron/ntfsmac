@@ -18,7 +18,7 @@
 # was being built here already but only into the ephemeral $CACHE_DIR, never vendored.
 # build/sign.sh signs vendor/bin/init-rootfs with the hypervisor entitlement (it calls
 # Hypervisor.framework directly via vmrunner-sys, same as anylinuxfs) and install.sh /
-# Formula/ntfsmac.rb copy it into $PREFIX/libexec alongside vmnet-helper/vmproxy.
+# Formula/ntfsgo.rb copy it into $PREFIX/libexec alongside vmnet-helper/vmproxy.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
@@ -43,7 +43,7 @@ source "$SCRIPT_DIR/lib/patch-profile-dir.sh"
 # (truncated at the first space). Confirmed by building the identical sources from a
 # space-free path, which compiles clean. Building from a space-free cache dir outside
 # the repo is the fix, not a workaround around a real bug in our own code.
-CACHE_DIR="${NTFSMAC_ROOTFS_CACHE_DIR:-${TMPDIR:-/tmp}/ntfsmac-build/init-rootfs-build}"
+CACHE_DIR="${NTFSMAC_ROOTFS_CACHE_DIR:-${TMPDIR:-/tmp}/ntfsgo-build/init-rootfs-build}"
 # NOTE: also NOT under $REPO_ROOT. Separately from the spaces-in-path issue above, the
 # repo's underlying volume ("Windows Shared Folder", network-mounted NTFS) does not
 # support the fsync/ioctl calls go.podman.io/image's blob-copy step makes — confirmed
@@ -53,7 +53,7 @@ CACHE_DIR="${NTFSMAC_ROOTFS_CACHE_DIR:-${TMPDIR:-/tmp}/ntfsmac-build/init-rootfs
 # doesn't. Redirecting the real OCI pull/unpack to a space-free, POSIX-reliable cache
 # dir outside the repo. Flagged in build/AUDIT.md — PLAN.md's literal "output
 # under vendor/rootfs/" wording can't be satisfied on-volume; open decision for the maintainer.
-ROOTFS_HOME="${NTFSMAC_VENDOR_ROOTFS_DIR:-${TMPDIR:-/tmp}/ntfsmac-build/rootfs-home}"
+ROOTFS_HOME="${NTFSMAC_VENDOR_ROOTFS_DIR:-${TMPDIR:-/tmp}/ntfsgo-build/rootfs-home}"
 TRIMMED_LIST="$REPO_ROOT/build/alpine-packages.trimmed.txt"
 BIN_DIR="${NTFSMAC_VENDOR_BIN_DIR:-$REPO_ROOT/vendor/bin}"
 

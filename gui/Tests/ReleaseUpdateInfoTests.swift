@@ -5,7 +5,7 @@ import Testing
 @Test func releaseUpdateInfoParsesStandardSemverTag() {
     let info = ReleaseUpdateInfo(
         tagName: "v2.4.0",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg")!,
         assetSize: 61496426,
         releaseNotes: "Bug fixes and improvements",
         publishedAt: Date()
@@ -18,7 +18,7 @@ import Testing
 @Test func releaseUpdateInfoParsesVersionAndDateBuildTag() {
     let info = ReleaseUpdateInfo(
         tagName: "v2.3.050926",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.3.050926/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.3.050926/NTFSGo.dmg")!,
         assetSize: 61496426,
         releaseNotes: "Build update",
         publishedAt: Date()
@@ -32,7 +32,7 @@ import Testing
 @Test func releaseUpdateInfoRecognizesSameOrOlderVersionIsNotNewer() {
     let sameVersion = ReleaseUpdateInfo(
         tagName: "v2.3.040926",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.3.040926/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.3.040926/NTFSGo.dmg")!,
         assetSize: 61496426,
         releaseNotes: "Current build",
         publishedAt: Date()
@@ -41,7 +41,7 @@ import Testing
 
     let olderVersion = ReleaseUpdateInfo(
         tagName: "v1.0.140726",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v1.0.140726/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v1.0.140726/NTFSGo.dmg")!,
         assetSize: 61496426,
         releaseNotes: "Older build",
         publishedAt: Date()
@@ -52,7 +52,7 @@ import Testing
 @Test func releaseUpdateInfoHandlesMajorMinorIncrements() {
     let majorBump = ReleaseUpdateInfo(
         tagName: "v3.0.0",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v3.0.0/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v3.0.0/NTFSGo.dmg")!,
         assetSize: 61496426,
         releaseNotes: "Major release",
         publishedAt: Date()
@@ -61,7 +61,7 @@ import Testing
 
     let minorBump = ReleaseUpdateInfo(
         tagName: "v2.4",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4/NTFSGo.dmg")!,
         assetSize: 61496426,
         releaseNotes: "Minor release",
         publishedAt: Date()
@@ -74,7 +74,7 @@ import Testing
 @Test func yearFirstBuildsAreOrderedAcrossAYearBoundary() {
     let info = ReleaseUpdateInfo(
         tagName: "v5.0.270105",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v5.0.270105/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v5.0.270105/NTFSGo.dmg")!,
         assetSize: 1,
         releaseNotes: "",
         publishedAt: Date()

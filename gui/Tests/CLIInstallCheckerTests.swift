@@ -11,11 +11,11 @@ import Testing
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let binPath = dir.appendingPathComponent("ntfsmac").path
+    let binPath = dir.appendingPathComponent("ntfsgo").path
     FileManager.default.createFile(atPath: binPath, contents: Data())
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binPath)
 
-    let checker = CLIInstallChecker(candidatePaths: [binPath, "/nonexistent/bin/ntfsmac"], anylinuxfsPaths: [binPath])
+    let checker = CLIInstallChecker(candidatePaths: [binPath, "/nonexistent/bin/ntfsgo"], anylinuxfsPaths: [binPath])
     checker.check()
     #expect(checker.isInstalled)
 }
@@ -24,19 +24,19 @@ import Testing
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let binPath = dir.appendingPathComponent("ntfsmac").path
+    let binPath = dir.appendingPathComponent("ntfsgo").path
     FileManager.default.createFile(atPath: binPath, contents: Data())
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binPath)
 
     // Simulates a brew-tap-only install: the fixed prefix is missing, the homebrew-style
     // candidate is present — this is exactly the case the old single-path check missed.
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac", binPath], anylinuxfsPaths: [binPath])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo", binPath], anylinuxfsPaths: [binPath])
     checker.check()
     #expect(checker.isInstalled)
 }
 
 @MainActor @Test func cliInstallCheckerReportsNotInstalledWhenNoCandidateExists() {
-    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac", "/also/nonexistent/bin/ntfsmac"], anylinuxfsPaths: ["/nonexistent/bin/anylinuxfs"])
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsgo", "/also/nonexistent/bin/ntfsgo"], anylinuxfsPaths: ["/nonexistent/bin/anylinuxfs"])
     checker.check()
     #expect(!checker.isInstalled)
 }
@@ -45,6 +45,6 @@ import Testing
     let checker = CLIInstallChecker()
     // Just proves the default wiring stays in sync with HelperShared's own candidate list —
     // a real assertion on behavior would need a real install, which this repo's CI doesn't have.
-    #expect(ntfsmacCandidatePrefixes.map { "\($0)/bin/ntfsmac" }.count == 1)
+    #expect(ntfsmacCandidatePrefixes.map { "\($0)/bin/ntfsgo" }.count == 1)
     checker.check()
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# D-S1: every release ships ntfsmac-guest-source-<ver>.tar next to the binaries, holding the Alpine
+# D-S1: every release ships ntfsgo-guest-source.tar next to the binaries, holding the Alpine
 # aports build recipes and the upstream source files for every package in build/guest-manifest.txt.
 # These tests use a fixture aports checkout and a fake curl; the real fetch is a [LIVE] release step.
 
@@ -10,8 +10,9 @@ setup() {
   SCRIPT="$REPO_ROOT/build/guest-source.sh"
   WORK="$(mktemp -d "${BATS_TMPDIR:-${TMPDIR:-/tmp}}/guest-source.XXXXXX")"
   APORTS="$WORK/aports"
+  # The script records HEAD. Reuse an existing revision without writing a new commit.
+  git clone --quiet --local --shared --no-checkout "$REPO_ROOT" "$APORTS"
   mkdir -p "$APORTS/main/bash" "$APORTS/community/ntfs-3g" "$WORK/bin"
-  git -C "$APORTS" init -q
   cat > "$APORTS/main/bash/APKBUILD" <<'EOF'
 pkgname=bash
 pkgver=5.3.3
@@ -28,8 +29,6 @@ pkgver=2026.2.25
 pkgrel=0
 source="$pkgname-$pkgver.tgz::https://example.invalid/ntfs-3g/$pkgver.tgz"
 EOF
-  git -C "$APORTS" add -A
-  git -C "$APORTS" -c user.name=t -c user.email=t@t commit -qm fixture
   cat > "$WORK/manifest.txt" <<'EOF'
 # runtime: test
 bash-5.3.3-r1 origin=bash
@@ -84,6 +83,7 @@ run_source() {
   run_source
   [ "$status" -eq 0 ]
   mkdir "$WORK/x" && tar -xf "$WORK/src.tar" -C "$WORK/x"
+  [ "$(head -n 1 "$WORK/x/SOURCES.txt")" = "ntfsgo guest source bundle" ]
   grep -q "aports commit: $(git -C "$APORTS" rev-parse HEAD)" "$WORK/x/SOURCES.txt"
   grep -q 'ntfs-3g-2026.2.25-r0' "$WORK/x/SOURCES.txt"
 }

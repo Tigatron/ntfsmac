@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-// ntfsmac's own menu-bar shell: an NSStatusItem and a borderless panel that hangs below it.
+// ntfsgo's own menu-bar shell: an NSStatusItem and a borderless panel that hangs below it.
 // SwiftUI's MenuBarExtra(.window) gave us a window we could not shape or size: it kept a fixed
 // corner radius, resized over several layout passes, and did not shrink when a page got shorter,
 // which left the old frame floating behind the new page. Owning the panel lets every page share
@@ -123,7 +123,7 @@ public final class PanelPresence: ObservableObject {
 }
 
 /// Borderless and non-activating, like a menu: it takes keyboard focus (text fields, Escape)
-/// without pulling ntfsmac in front of the app the user is working in.
+/// without pulling ntfsgo in front of the app the user is working in.
 final class MenuBarPanel: NSPanel {
     var onEscape: (() -> Void)?
 
@@ -213,7 +213,7 @@ public final class MenuBarPanelController: NSObject {
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(togglePanel)
-            button.setAccessibilityLabel("ntfsmac")
+            button.setAccessibilityLabel("NTFSGo")
         }
         iconSubscription = iconState
             .removeDuplicates()
@@ -247,7 +247,7 @@ public final class MenuBarPanelController: NSObject {
         button.highlight(true)
         presence.isOpen = true
 
-        // Like a menu: a click anywhere outside ntfsmac closes it.
+        // Like a menu: a click anywhere outside ntfsgo closes it.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.close() }
         }

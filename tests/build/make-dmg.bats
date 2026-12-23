@@ -10,16 +10,16 @@ setup() {
 
   APP_PARENT="$(mktemp -d)"
   OUT_DIR="$(mktemp -d)"
-  APP="$APP_PARENT/ntfsmac.app"
+  APP="$APP_PARENT/NTFSGo.app"
 
   # A minimal but real .app shape — make-dmg.sh only cares that it's a directory
   # named *.app with something inside, not that it's fully signed (that's
   # package-app.sh's job, covered separately in package-app.bats).
   mkdir -p "$APP/Contents/MacOS"
-  cp /bin/echo "$APP/Contents/MacOS/ntfsmac-gui"
+  cp /bin/echo "$APP/Contents/MacOS/ntfsgo-gui"
 
   export NTFSMAC_APP_BUNDLE="$APP"
-  export NTFSMAC_DMG_OUT="$OUT_DIR/ntfsmac.dmg"
+  export NTFSMAC_DMG_OUT="$OUT_DIR/NTFSGo.dmg"
 }
 
 teardown() {
@@ -39,7 +39,7 @@ teardown() {
   run hdiutil attach "$NTFSMAC_DMG_OUT" -mountpoint "$MOUNT_DIR" -nobrowse -readonly -noautoopen
   [ "$status" -eq 0 ]
 
-  [ -d "$MOUNT_DIR/ntfsmac.app" ]
+  [ -d "$MOUNT_DIR/NTFSGo.app" ]
   [ -L "$MOUNT_DIR/Applications" ]
 
   hdiutil detach "$MOUNT_DIR" -quiet

@@ -16,11 +16,11 @@ private let degradedJSON = """
 """
 
 private let expandedJSON = """
-{"diagnostic_schema":5,"healthy":true,"ntfsmac_version":"1.0","build_version":"1","macos_version":"26.6","architecture":"arm64","helper_installed":true,"missing_binaries":0,"missing_components":[],"quarantined_binaries":0,"quarantined_components":[],"kernel_pin":"match","anylinuxfs_version":"0.18.0","anylinuxfs_expected_version":"0.18.0","anylinuxfs_version_status":"match","anylinuxfs_source_commit":"8aa9ccd6504e64ca26ce769c1623ed1741c6b7d3","vmproxy_source_version":"0.18.0","libkrun_version":"1.19.3","libkrunfw_version":"v6.12.62-rev1","gvproxy_version":"v0.8.9","gvproxy_expected_version":"v0.8.9","gvproxy_version_status":"match","gvproxy_source_commit":"9cfc86f66679ef0feed0f20ba1df558fe2bef5c6","vmnet_helper_version":"v0.12.0","vmnet_helper_expected_version":"v0.12.0","vmnet_helper_version_status":"match","vmnet_helper_source_commit":"0caef043005c7d9f03422a9914bc9d3d4637dc84","alpine_runtime_tag":"3.23.5","alpine_runtime_digest":"sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c","alpine_runtime_state":"initialized","alpine_installed_cache":"pinned","alpine_installed_version":"3.23.5","ntfs_3g_version":"2026.2.25-r0","nfs_utils_version":"2.6.4-r6","bridge":"up","network_helper":"vmnet","nfs_transport_contract":"expected_vmnet","vpn_default_route":true,"nfs_mount_count":1}
+{"diagnostic_schema":5,"healthy":true,"ntfsgo_version":"1.0","build_version":"1","macos_version":"26.6","architecture":"arm64","helper_installed":true,"missing_binaries":0,"missing_components":[],"quarantined_binaries":0,"quarantined_components":[],"kernel_pin":"match","anylinuxfs_version":"0.18.0","anylinuxfs_expected_version":"0.18.0","anylinuxfs_version_status":"match","anylinuxfs_source_commit":"8aa9ccd6504e64ca26ce769c1623ed1741c6b7d3","vmproxy_source_version":"0.18.0","libkrun_version":"1.19.3","libkrunfw_version":"v6.12.62-rev1","gvproxy_version":"v0.8.9","gvproxy_expected_version":"v0.8.9","gvproxy_version_status":"match","gvproxy_source_commit":"9cfc86f66679ef0feed0f20ba1df558fe2bef5c6","vmnet_helper_version":"v0.12.0","vmnet_helper_expected_version":"v0.12.0","vmnet_helper_version_status":"match","vmnet_helper_source_commit":"0caef043005c7d9f03422a9914bc9d3d4637dc84","alpine_runtime_tag":"3.23.5","alpine_runtime_digest":"sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c","alpine_runtime_state":"initialized","alpine_installed_cache":"pinned","alpine_installed_version":"3.23.5","ntfs_3g_version":"2026.2.25-r0","nfs_utils_version":"2.6.4-r6","bridge":"up","network_helper":"vmnet","nfs_transport_contract":"expected_vmnet","vpn_default_route":true,"nfs_mount_count":1}
 """
 
 private let developerExportJSON = """
-{"diagnostic_schema":5,"healthy":false,"ntfsmac_version":"1.0","build_version":"1","macos_version":"26.5","architecture":"arm64","helper_installed":true,"missing_binaries":1,"missing_components":["vmproxy"],"quarantined_binaries":0,"quarantined_components":[],"kernel_pin":"match","anylinuxfs_version":"0.18.0","anylinuxfs_expected_version":"0.18.0","anylinuxfs_version_status":"match","anylinuxfs_source_commit":"8aa9ccd6504e64ca26ce769c1623ed1741c6b7d3","vmproxy_source_version":"0.18.0","libkrun_version":"1.19.3","libkrunfw_version":"v6.12.62-rev1","gvproxy_version":"v0.8.9","gvproxy_expected_version":"v0.8.9","gvproxy_version_status":"match","gvproxy_source_commit":"9cfc86f66679ef0feed0f20ba1df558fe2bef5c6","vmnet_helper_version":"v0.12.0","vmnet_helper_expected_version":"v0.12.0","vmnet_helper_version_status":"match","vmnet_helper_source_commit":"0caef043005c7d9f03422a9914bc9d3d4637dc84","alpine_runtime_tag":"3.23.5","alpine_runtime_digest":"sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c","alpine_runtime_state":"not_initialized","alpine_installed_cache":"none","alpine_installed_version":"not_installed","ntfs_3g_version":"not_installed","nfs_utils_version":"not_installed","bridge":"down","network_helper":"none","nfs_transport_contract":"inactive","vpn_default_route":false,"nfs_mount_count":0}
+{"diagnostic_schema":5,"healthy":false,"ntfsgo_version":"1.0","build_version":"1","macos_version":"26.5","architecture":"arm64","helper_installed":true,"missing_binaries":1,"missing_components":["vmproxy"],"quarantined_binaries":0,"quarantined_components":[],"kernel_pin":"match","anylinuxfs_version":"0.18.0","anylinuxfs_expected_version":"0.18.0","anylinuxfs_version_status":"match","anylinuxfs_source_commit":"8aa9ccd6504e64ca26ce769c1623ed1741c6b7d3","vmproxy_source_version":"0.18.0","libkrun_version":"1.19.3","libkrunfw_version":"v6.12.62-rev1","gvproxy_version":"v0.8.9","gvproxy_expected_version":"v0.8.9","gvproxy_version_status":"match","gvproxy_source_commit":"9cfc86f66679ef0feed0f20ba1df558fe2bef5c6","vmnet_helper_version":"v0.12.0","vmnet_helper_expected_version":"v0.12.0","vmnet_helper_version_status":"match","vmnet_helper_source_commit":"0caef043005c7d9f03422a9914bc9d3d4637dc84","alpine_runtime_tag":"3.23.5","alpine_runtime_digest":"sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c","alpine_runtime_state":"not_initialized","alpine_installed_cache":"none","alpine_installed_version":"not_installed","ntfs_3g_version":"not_installed","nfs_utils_version":"not_installed","bridge":"down","network_helper":"none","nfs_transport_contract":"inactive","vpn_default_route":false,"nfs_mount_count":0}
 """
 
 private final class FakeRunner: PrivilegedCommandRunning {
@@ -156,12 +156,12 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
 @Test func runParsesRealCommandOutputIntoReport() async {
     let fake = FakeRunner()
     fake.result = CommandResult(output: degradedJSON, exitCode: 0)
-    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsmac", fileExists: { _ in true })
+    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsgo", fileExists: { _ in true })
 
     await runner.run()
 
     #expect(fake.calls.count == 1)
-    #expect(fake.calls[0].0 == "/fake/ntfsmac")
+    #expect(fake.calls[0].0 == "/fake/ntfsgo")
     #expect(fake.calls[0].1 == ["diagnose", "--json"])
     #expect(runner.report?.healthy == false)
     #expect(runner.errorMessage == nil)
@@ -171,7 +171,7 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
 @Test func developerExportReusesDiagnoseJsonAndWorksForDegradedExitStatus() async throws {
     let fake = FakeRunner()
     fake.result = CommandResult(output: developerExportJSON, exitCode: 1)
-    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsmac", fileExists: { _ in true })
+    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsgo", fileExists: { _ in true })
 
     let document = await runner.runForDeveloperExport()
 
@@ -182,7 +182,7 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
     #expect(document != nil)
     let object = try JSONSerialization.jsonObject(with: document!.data) as? [String: Any]
     #expect(object?["diagnostic_schema"] as? Int == 5)
-    #expect(object?["ntfsmac_version"] as? String == "1.0")
+    #expect(object?["ntfsgo_version"] as? String == "1.0")
     #expect(object?["macos_version"] as? String == "26.5")
     #expect(object?["missing_components"] as? [String] == ["vmproxy"])
     #expect(object?["anylinuxfs_version"] as? String == "0.18.0")
@@ -195,7 +195,7 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
 @Test func runSurfacesErrorOnUnparseableOutput() async {
     let fake = FakeRunner()
     fake.result = CommandResult(output: "diagnose: command not found", exitCode: 127)
-    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsmac", fileExists: { _ in true })
+    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsgo", fileExists: { _ in true })
 
     await runner.run()
 
@@ -210,14 +210,14 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
     // doesn't exist."` string verbatim. This is the fix's behavior contract: no raw Cocoa error,
     // and the runner must never even be invoked against a binary that isn't there.
     let fake = FakeRunner()
-    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsmac", fileExists: { _ in false })
+    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsgo", fileExists: { _ in false })
 
     await runner.run()
 
     #expect(fake.calls.isEmpty, "must never shell out to a binary confirmed missing")
     #expect(runner.report == nil)
     #expect(runner.errorMessage?.contains("NSCocoaErrorDomain") == false)
-    #expect(runner.errorMessage == "ntfsmac isn't installed yet. If you just installed the helper, this can take a few seconds — try again, or use Preferences ▸ Reinstall privileged helper.")
+    #expect(runner.errorMessage == "NTFSGo isn't installed yet. If you just installed the helper, this can take a few seconds — try again, or use Preferences ▸ Reinstall privileged helper.")
 }
 
 @MainActor
@@ -227,7 +227,7 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
     let fake = FakeRunner()
     let runner = DiagnoseRunner(
         runner: fake,
-        ntfsmacPath: "/fake/ntfsmac",
+        ntfsmacPath: "/fake/ntfsgo",
         fileExists: { _ in false },
         setupContext: { DiagnoseSetupContext(helperReachable: true, stagingDetail: "helper: refused execution of /x: /private/tmp is not root-owned or is group/world-writable") }
     )
@@ -243,7 +243,7 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
 @Test func missingCLIWithAReachableHelperAndNoAttemptSaysNotAttempted() async {
     let runner = DiagnoseRunner(
         runner: FakeRunner(),
-        ntfsmacPath: "/fake/ntfsmac",
+        ntfsmacPath: "/fake/ntfsgo",
         fileExists: { _ in false },
         setupContext: { DiagnoseSetupContext(helperReachable: true, stagingDetail: nil) }
     )
@@ -257,7 +257,7 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
 @Test func missingCLIWithAnUnreachableHelperKeepsTheReinstallAdvice() async {
     let runner = DiagnoseRunner(
         runner: FakeRunner(),
-        ntfsmacPath: "/fake/ntfsmac",
+        ntfsmacPath: "/fake/ntfsgo",
         fileExists: { _ in false },
         setupContext: { DiagnoseSetupContext(helperReachable: false, stagingDetail: "anything") }
     )
@@ -283,7 +283,7 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
 @MainActor
 @Test func hidingKeepsDiagnosticDataAndReopeningRunsExactlyOnceAgain() async {
     let fake = FakeRunner()
-    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsmac", fileExists: { _ in true })
+    let runner = DiagnoseRunner(runner: fake, ntfsmacPath: "/fake/ntfsgo", fileExists: { _ in true })
     var presentation = DiagnosePanelPresentation()
 
     presentation.show()
@@ -307,7 +307,7 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
     {
       "diagnostic_schema": 5,
       "healthy": false,
-      "ntfsmac_version": "2.3",
+      "ntfsgo_version": "2.3",
       "build_version": "040926",
       "macos_version": "26.6.2",
       "architecture": "arm64",

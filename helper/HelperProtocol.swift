@@ -3,7 +3,7 @@ import Security
 import Darwin
 import CryptoKit
 
-// Shared between the privileged helper (`ntfsmac-helper`) and the GUI client
+// Shared between the privileged helper (`ntfsgo-helper`) and the GUI client
 // (`gui/Helper/HelperClient.swift`). PLAN.md §3: the XPC interface is the trust boundary —
 // everything in this file is untrusted input until `validateDevice` / `isValidUnmountTarget`
 // says otherwise, and the helper re-validates independently of whatever the GUI already checked.
@@ -112,23 +112,20 @@ public func computeTreeHash(at directory: URL) -> String? {
     return combined.finalize().map { String(format: "%02x", $0) }.joined()
 }
 
-/// The app's own runtime tree (D8): `stageCLI` installs the bundled CLI here as the `app` product,
-/// root-owned and never on PATH, so the privileged helper — which runs standalone under launchd
-/// after SMJobBless, no `Bundle.main` back to the .app — always resolves one fixed path. A CLI
-/// install (`install.sh` → `/usr/local/ntfsmac`, or the Homebrew formula) is a separate product
-/// the app never reads, stages over or removes.
-public let installPrefix = "/Library/Application Support/com.khr898.ntfsmac/runtime"
+/// The app and shell CLI share user data. `stageCLI` installs the app’s
+/// bundled runtime here, root-owned and never user-writable, so the privileged helper — which runs
+/// standalone under launchd after SMJobBless — always resolves one fixed path.
+public let installPrefix = "/Library/Application Support/io.github.tigatron.ntfsgo/runtime"
 
-/// Where app versions before D8 staged the CLI (shared with `install.sh`'s default). `stageCLI`
-/// removes it on update only when it carries this helper's `cli-tree.sha256` marker — i.e. the
-/// helper put it there — and nothing is mounted; an `install.sh` tree has no marker and stays.
-public let legacyHelperStagedPrefix = "/usr/local/ntfsmac"
+/// Legacy standalone prefix scoped to ntfsgo. `stageCLI` only removes it when carrying this helper's
+/// `cli-tree.sha256` marker and nothing is mounted.
+public let legacyHelperStagedPrefix = "/usr/local/ntfsgo"
 
 /// Where `stageCLI` copies the bundled `cli-src` before hashing and running it (issue #29).
 /// Must sit under root-owned, non-group/other-writable ancestors: `/private/var` and
 /// `/private/var/db` are `root:wheel 0755`. `/tmp` (sticky 1777) fails the root-path check
 /// in `RealCommandRunner`, which is what left first-run setup spinning forever.
-public let helperStagingRoot = "/private/var/db/com.khr898.ntfsmac"
+public let helperStagingRoot = "/private/var/db/io.github.tigatron.ntfsgo"
 
 /// Folders inside the runtime that no current code uses, removed on setup. `var` held
 /// anylinuxfs state for the old root-owned drive listing; listing now uses the user's guest.
@@ -138,7 +135,7 @@ public let retiredRuntimeStatePaths = ["\(installPrefix)/var"]
 /// Security review finding: the privileged helper runs as root and must NEVER resolve or execute
 /// binaries from `/opt/homebrew`, because on Apple Silicon macOS, `/opt/homebrew` is owned by the
 /// local user/admin group, allowing unprivileged local privilege escalation to root.
-public let homebrewOptPrefix = "/opt/homebrew/opt/ntfsmac"
+public let homebrewOptPrefix = "/opt/homebrew/opt/ntfsgo"
 
 public let ntfsmacCandidatePrefixes = [installPrefix]
 
@@ -148,19 +145,18 @@ public func resolveNtfsmacPrefix(fileManager: FileManager = .default) -> String 
     installPrefix
 }
 
-/// The app's per-user guest + settings folder (D8), the same one the staged runtime's
-/// `runtime_alpine_profile_dir` picks for the `app` product. Never `~/.anylinuxfs` or `ntfsmac-cli`.
+/// The unified per-user guest + settings folder for ntfsgo (shared by GUI and CLI).
+/// Independent of upstream and standalone anylinuxfs profiles.
 public func appProfileDirectory(home: URL) -> URL {
-    home.appendingPathComponent("Library/Application Support/ntfsmac-app")
+    home.appendingPathComponent("Library/Application Support/ntfsgo")
 }
 
-/// The app's per-user log folder (D8), matching `runtime_alpine_log_dir` for the `app` product.
+/// The unified per-user log folder for ntfsgo, matching `runtime_alpine_log_dir`.
 public func appLogDirectory(home: URL) -> URL {
-    home.appendingPathComponent("Library/Logs/ntfsmac-app")
+    home.appendingPathComponent("Library/Logs/ntfsgo")
 }
 
-/// Points every anylinuxfs the GUI runs as the user (`status`, `list`) at the app's own folders
-/// (D8) through the inherited environment, so none of them falls back to `~/.anylinuxfs`.
+/// GUI status and list commands use the same profile and logs as the shell CLI.
 public func exportAppProductDirectories(home: URL) {
     setenv("NTFSMAC_PRODUCT", "app", 1)
     setenv("NTFSMAC_PROFILE_DIR", appProfileDirectory(home: home).path, 1)
@@ -261,7 +257,7 @@ public func setSecureOwnershipRecursively(at directory: URL) {
     }
 }
 
-public let helperMachServiceName = "com.khr898.ntfsmac.helper"
+public let helperMachServiceName = "io.github.tigatron.ntfsgo.helper"
 
 public enum FsDriver: String, Codable, Sendable {
     // Raw value matches `cli/commands/mount.sh`'s literal `--fs-driver` values (L1: ntfs-3g is
@@ -324,8 +320,8 @@ public struct CommandResult: Codable, Sendable {
     func teardown(sessionID: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// Removes `installPrefix` (the app's runtime tree) plus the real invoking user's
-    /// `~/Library/Application Support/ntfsmac-app` (guest + settings) and
-    /// `~/Library/Logs/ntfsmac-app` — never a CLI install, and never the helper itself (see
+    /// `~/Library/Application Support/ntfsgo` (guest + settings) and
+    /// `~/Library/Logs/ntfsgo`. The shell CLI binaries stay in place, as does the helper (see
     /// `uninstallHelper`). Rejects while any NFS mount is active, same safety check
     /// `uninstall.sh` makes.
     func removeDependencies(authorization: Data, reply: @escaping (Data?, String?) -> Void)
@@ -340,7 +336,7 @@ public struct CommandResult: Codable, Sendable {
     /// Runs the bundled `install.sh` (staged read-only inside the calling app's own
     /// `Contents/Resources/cli-src/`, `build/package-app.sh`) as this already-root helper
     /// process, as the `app` product into `installPrefix`, never linked onto the user's Terminal
-    /// PATH (D8). `installScriptPath` is re-validated inside the helper (§3: never trust
+    /// PATH. `installScriptPath` is re-validated inside the helper (§3: never trust
     /// the caller) before any shell call — must resolve to a real file whose path literally
     /// ends `/Contents/Resources/cli-src/install.sh`, the one fixed layout this script ever
     /// produces; nothing else is accepted regardless of what the GUI sends.
@@ -440,9 +436,9 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
             }
         }
         if let home = env["HOME"] {
-            let prefFile = URL(fileURLWithPath: home).appendingPathComponent("Library/Preferences/com.khr898.ntfsmac.plist")
+            let prefFile = URL(fileURLWithPath: home).appendingPathComponent("Library/Preferences/io.github.tigatron.ntfsgo.plist")
             if let dict = NSDictionary(contentsOf: prefFile),
-               let preserve = dict["com.khr898.ntfsmac.settings.preservePrivateRelay"] as? Bool,
+               let preserve = dict["io.github.tigatron.ntfsgo.settings.preservePrivateRelay"] as? Bool,
                preserve {
                 env["NTFSMAC_PRESERVE_PRIVATE_RELAY"] = "1"
             }
@@ -452,7 +448,7 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
 
     private func createSecureOutputFile() -> (url: URL, handle: FileHandle)? {
         let outputURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ntfsmac-command-\(UUID().uuidString)")
+            .appendingPathComponent("ntfsgo-command-\(UUID().uuidString)")
         let fd = open(outputURL.path, O_RDWR | O_CREAT | O_EXCL, 0o600)
         guard fd >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -713,7 +709,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             args.append(contentsOf: ["--fs-driver", fsDriver.rawValue])
         }
         if readOnly { args.append("--read-only") }
-        let executable = "\(resolvePrefix())/bin/ntfsmac"
+        let executable = "\(resolvePrefix())/bin/ntfsgo"
         let result: CommandResult
         if let recoveryKey {
             args.append("--bitlocker-credential-stdin")
@@ -733,7 +729,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(nil, "rejected: unmount target \"\(target)\" is neither a valid device nor a /Volumes/ path")
             return
         }
-        let result = runner.run("\(resolvePrefix())/bin/ntfsmac", ["unmount", target], timeout: 30.0)
+        let result = runner.run("\(resolvePrefix())/bin/ntfsgo", ["unmount", target], timeout: 30.0)
         encode(result, reply: reply)
     }
 
@@ -753,7 +749,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         var outputs: [String] = []
         var firstFailure: Int32 = 0
         for target in targets {
-            let result = runner.run("\(prefix)/bin/ntfsmac", ["unmount", target], timeout: 30.0)
+            let result = runner.run("\(prefix)/bin/ntfsgo", ["unmount", target], timeout: 30.0)
             if !result.output.isEmpty { outputs.append(result.output) }
             if result.exitCode != 0 && firstFailure == 0 { firstFailure = result.exitCode }
         }
@@ -814,12 +810,12 @@ public final class HelperService: NSObject, HelperXPCProtocol {
 
         var removedPaths = [prefix]
         _ = runner.run("/bin/rm", ["-rf", prefix])
-        // The app's own runtime sits in a com.khr898.ntfsmac folder of its own; rmdir removes it
+        // The app's own runtime sits in its io.github.tigatron.ntfsgo folder; rmdir removes it
         // only if nothing else is in it. Any other prefix's parent is never touched.
         if prefix == installPrefix {
             _ = runner.run("/bin/rmdir", [(prefix as NSString).deletingLastPathComponent])
         }
-        // The helper's setup working folder (stageCLI), only ever ntfsmac's own.
+        // The helper's setup working folder (stageCLI), only ever ntfsgo's own.
         _ = runner.run("/bin/rm", ["-rf", stagingRoot])
         removedPaths.append(stagingRoot)
 
@@ -832,8 +828,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         encode(CommandResult(output: removedPaths.joined(separator: "\n"), exitCode: 0), reply: reply)
     }
 
-    /// The app's own per-user folders (D8): guest + settings, and logs. Never `~/.anylinuxfs` or
-    /// the CLI's `ntfsmac-cli` folders — those belong to a different product.
+    /// Only the per-user guest, settings and logs shared by the ntfsgo app and CLI.
     public static func appUserStatePaths(home: URL) -> [String] {
         [appProfileDirectory(home: home).path, appLogDirectory(home: home).path]
     }
@@ -901,7 +896,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         }
         // Idempotency: if the installed CLI tree already matches this helper's pinned hash, skip
         // the reinstall. Without this, a new app build re-blesses the helper but `CLIAutoStager`
-        // never re-stages (it skips on "any ntfsmac installed"), so the installed `ntfsmac` stays
+        // never re-stages (it skips on "any ntfsgo installed"), so the installed `ntfsgo` stays
         // stale and rejects flags the new helper sends (e.g. --ignore-permissions). The marker is
         // written by this helper after a successful install, so a mismatch/missing marker means
         // "stale or first run" → run install.sh, then refresh the marker.
@@ -957,7 +952,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     public func listDrives(reply: @escaping (Data?, String?) -> Void) {
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
-        // Lists through the guest a GUI mount uses (the user's ntfsmac-app folder), prepared from
+        // Lists through the guest a GUI mount uses (the user's ntfsgo folder), prepared from
         // the bundled guest first when needed. A root-owned state folder can't work: anylinuxfs
         // sets its guest up as the user, which failed with "permission denied" and listed nothing.
         let script = "\(resolvePrefix())/libexec/ntfsmac/lib/list-for-app.sh"
@@ -1129,13 +1124,13 @@ public func sha256OfRegularFile(_ url: URL) -> Data? {
 ///
 /// Accepts a caller only when:
 /// 1. it has a kernel audit token (no pid fallback — pids can be recycled);
-/// 2. its running code satisfies `identifier "com.khr898.ntfsmac"` and its bundle passes strict,
+/// 2. its running code satisfies `identifier "io.github.tigatron.ntfsgo"` and its bundle passes strict,
 ///    nested-code signature validation;
 /// 3. it is a `.app` bundle executable whose embedded `Contents/Library/LaunchServices/<helper>`
 ///    is byte-identical (SHA-256) to the helper binary that is running now.
 ///
 /// Honest limits: signing is ad-hoc (no paid Apple Developer account), so there is no trusted
-/// certificate to pin. Anyone can copy ntfsmac.app, change it, keep the original helper inside
+/// certificate to pin. Anyone can copy NTFSGo.app, change it, keep the original helper inside
 /// and re-sign the copy, and they will pass this check. It only ties callers to bundles that ship
 /// *this* helper build; it is not what keeps unprivileged code from acting as root. That is the
 /// per-action administrator authorization every mutating call must carry (`OperationAuthorization`).

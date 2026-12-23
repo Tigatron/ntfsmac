@@ -124,7 +124,7 @@ public final class AppUpdateController: ObservableObject {
             case .mountFailed(let out):
                 return "Failed to mount update image: \(out)"
             case .bundleNotFound:
-                return "The update disk image is missing ntfsmac.app."
+                return "The update disk image is missing NTFSGo.app."
             case .invalidBundleStructure(let reason):
                 return "Update verification failed: \(reason)"
             case .codeSignatureInvalid:

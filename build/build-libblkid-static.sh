@@ -9,7 +9,7 @@
 # BOTH libblkid.a and libblkid.1.dylib, and Homebrew's build is the one known to compile
 # clean on macOS (a vanilla util-linux tarball build is the risky path we deliberately do
 # NOT take). We static-link so the shipped anylinuxfs binary has no libblkid dylib in its
-# otool -L output — the user never needs `brew install util-linux` to run ntfsmac.
+# otool -L output — the user never needs `brew install util-linux` to run ntfsgo.
 #
 # What this script does NOT do: build anything from source, fetch a tarball, or apply
 # patches. It copies Homebrew's already-built static archives + headers into a stage dir
@@ -41,7 +41,7 @@ set -uo pipefail
 # copies anylinuxfs to a space-free CACHE_DIR: this repo's path-with-spaces makes
 # pkg-config backslash-escape the -I/-L paths, which the pkg-config Rust crate (and
 # cc-rs) mis-parse. A space-free stage keeps the .pc paths clean.
-STAGE="${NTFSMAC_LIBBLKID_STAGE:-${TMPDIR:-/tmp}/ntfsmac-build/libblkid-static}"
+STAGE="${NTFSMAC_LIBBLKID_STAGE:-${TMPDIR:-/tmp}/ntfsgo-build/libblkid-static}"
 
 # Resolve Homebrew's util-linux install. `brew --prefix util-linux` returns the opt symlink
 # (/opt/homebrew/opt/util-linux) on Apple Silicon Homebrew; it's stable across bottle
@@ -119,7 +119,7 @@ libdir=\${prefix}/lib
 includedir=\${prefix}/include
 
 Name: blkid
-Description: util-linux blkid (static archive staged by ntfsmac)
+Description: util-linux blkid (static archive staged by ntfsgo)
 Version: $version
 Requires.private: uuid intl
 Cflags: -I\${includedir}/blkid
@@ -132,7 +132,7 @@ libdir=\${prefix}/lib
 includedir=\${prefix}/include
 
 Name: intl
-Description: GNU gettext libintl (static archive staged by ntfsmac)
+Description: GNU gettext libintl (static archive staged by ntfsgo)
 Version: $version
 Cflags: -I\${includedir}
 Libs: -L\${libdir} -lintl
@@ -145,7 +145,7 @@ libdir=\${prefix}/lib
 includedir=\${prefix}/include
 
 Name: uuid
-Description: util-linux uuid (static archive staged by ntfsmac)
+Description: util-linux uuid (static archive staged by ntfsgo)
 Version: $version
 Cflags: -I\${includedir}/uuid
 Libs: -L\${libdir} -luuid

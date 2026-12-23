@@ -69,7 +69,7 @@ public struct FirstRunView: View {
                             let pasteboard = NSPasteboard.general
                             pasteboard.clearContents()
                             pasteboard.setString(
-                                "sudo launchctl enable system/com.khr898.ntfsmac.helper && sudo launchctl bootstrap system /Library/LaunchDaemons/com.khr898.ntfsmac.helper.plist",
+                                "sudo launchctl enable system/io.github.tigatron.ntfsgo.helper && sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.tigatron.ntfsgo.helper.plist",
                                 forType: .string
                             )
                         } label: {
@@ -151,7 +151,7 @@ public struct FirstRunView: View {
             .frame(width: 28, height: 28)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("ntfsmac").font(.system(size: 13, weight: .semibold))
+                Text("NTFSGo").font(.system(size: 13, weight: .semibold))
                 Text(headerSubtitle).font(.system(size: 11)).foregroundStyle(headerColor.opacity(0.75))
             }
             Spacer()

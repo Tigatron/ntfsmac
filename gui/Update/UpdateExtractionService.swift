@@ -102,7 +102,7 @@ public struct RealUpdateExtractionService: UpdateExtracting {
 
         let fileManager = FileManager.default
         let mountPoint = fileManager.temporaryDirectory
-            .appendingPathComponent("ntfsmac-mount-\(UUID().uuidString)")
+            .appendingPathComponent("ntfsgo-mount-\(UUID().uuidString)")
         try fileManager.createDirectory(at: mountPoint, withIntermediateDirectories: true)
 
         let attachResult = runner.run("/usr/bin/hdiutil", [
@@ -121,15 +121,15 @@ public struct RealUpdateExtractionService: UpdateExtracting {
 
         onMountAttachment?(dmgURL, mountPoint)
 
-        let mountedApp = mountPoint.appendingPathComponent("ntfsmac.app")
+        let mountedApp = mountPoint.appendingPathComponent("NTFSGo.app")
         guard fileManager.fileExists(atPath: mountedApp.path) else {
             throw UpdateExtractionError.bundleNotFound
         }
 
         let stagedDir = fileManager.temporaryDirectory
-            .appendingPathComponent("ntfsmac-staged-\(UUID().uuidString)")
+            .appendingPathComponent("ntfsgo-staged-\(UUID().uuidString)")
         try fileManager.createDirectory(at: stagedDir, withIntermediateDirectories: true)
-        let stagedApp = stagedDir.appendingPathComponent("ntfsmac.app")
+        let stagedApp = stagedDir.appendingPathComponent("NTFSGo.app")
 
         do {
             try fileManager.copyItem(at: mountedApp, to: stagedApp)
@@ -144,12 +144,12 @@ public struct RealUpdateExtractionService: UpdateExtracting {
             throw UpdateExtractionError.invalidBundleStructure("Missing Contents/Info.plist")
         }
 
-        let guiExecutable = contents.appendingPathComponent("MacOS/ntfsmac-gui")
+        let guiExecutable = contents.appendingPathComponent("MacOS/ntfsgo-gui")
         guard fileManager.isExecutableFile(atPath: guiExecutable.path) else {
-            throw UpdateExtractionError.invalidBundleStructure("Missing main executable ntfsmac-gui")
+            throw UpdateExtractionError.invalidBundleStructure("Missing main executable ntfsgo-gui")
         }
 
-        let helperExecutable = contents.appendingPathComponent("Library/LaunchServices/com.khr898.ntfsmac.helper")
+        let helperExecutable = contents.appendingPathComponent("Library/LaunchServices/io.github.tigatron.ntfsgo.helper")
         guard fileManager.isExecutableFile(atPath: helperExecutable.path) else {
             throw UpdateExtractionError.invalidBundleStructure("Missing privileged helper tool")
         }

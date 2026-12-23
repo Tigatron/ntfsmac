@@ -1,50 +1,35 @@
-# Third-Party Licenses
+# Third-party licenses and source distribution
 
-ntfsmac's own original source code (the CLI, GUI, privileged helper, and build
-scripts in this repository) is licensed under the MIT License — see
-[LICENSE](LICENSE).
+**ntfsgo is a fork of [khr898/ntfsmac](https://github.com/khr898/ntfsmac)** (MIT License, Copyright (c) 2026 Kaveen (khr898)). The original project code, our modifications and new ntfsgo code remain under the [MIT License](LICENSE). Retain both copyright notices and the full permission notice when copying or redistributing that code. Third-party code keeps its own terms, including changes to components covered by copyleft licenses.
 
-To do its job (NTFS read/write via a disposable Linux microVM, exported over NFS),
-ntfsmac vendors, builds, and/or downloads several third-party components at build
-time. Each retains its own upstream license. These components are **aggregated
-with** ntfsmac's own code — run as a separate submodule build, a separate VM guest
-kernel, or separately-distributed prebuilt binaries invoked as external
-processes — not statically or dynamically linked into, nor a derivative work
-incorporating, ntfsmac's own MIT-licensed code. Pinned versions/commits/hashes for
-all of these live in [`build/sources.lock`](build/sources.lock).
+## Host tools and guest operating system
 
-| Component | License | Source | Usage |
-|---|---|---|---|
-| [anylinuxfs](https://github.com/nohajc/anylinuxfs) | GPL-3.0 | `github.com/nohajc/anylinuxfs` | Git submodule at `vendor/src/anylinuxfs`, built from source (`cargo build --release`) into `vendor/bin/anylinuxfs`, run as a separate host-side process. License text vendored unmodified at `vendor/src/anylinuxfs/LICENSE`. |
-| Linux kernel (via libkrunfw) | GPL-2.0 | `github.com/nohajc/libkrunfw` (releases; this is nohajc's fork, not `containers/libkrunfw` upstream) | Prebuilt guest kernel image + modules, downloaded by `build/fetch-prebuilt.sh` into `vendor/kernel/`. Runs as the boot kernel *inside* the disposable libkrun microVM guest — a separate execution context from ntfsmac's own host-side binaries, never linked into them. |
-| [libkrun](https://github.com/containers/libkrun) (branch `stable-1.19.x`) | Apache-2.0 | `github.com/containers/libkrun` | Cargo dependency of `anylinuxfs` (and `vmrunner-sys`), compiled as part of the `anylinuxfs` build above; provides the microVM hypervisor runtime. |
-| [vmnet-helper](https://github.com/nirs/vmnet-helper) | Apache-2.0 | `github.com/nirs/vmnet-helper` (releases) | Apple-signed prebuilt binary, downloaded by `build/fetch-prebuilt.sh` into `vendor/bin/vmnet-helper`, run as a separate host-side helper process to bring up the host-only vmnet bridge. |
-| Alpine Linux rootfs base | Mixed (per-package; no single blanket license) | Docker Hub `library/alpine`; exact tag + arm64 digest in `build/sources.lock` | `build/init-rootfs.sh` verifies the approved manifest; scratch-build patches embed the immutable digest-only pull reference in the runtime, and packaging rejects floating references. Only the trimmed package set in `build/alpine-packages.trimmed.txt` is included — see `build/AUDIT.md` for what was cut and why. Each Alpine package carries its own upstream license; consult the [Alpine package license index](https://pkgs.alpinelinux.org/packages) for a given package's specific license if needed.
+The macOS app, helper and CLI aggregate the following components. The host launches separate executables. The guest runs in its own VM. The build pins are recorded in [`build/sources.lock`](build/sources.lock) and the pinned submodule's Cargo lockfiles.
 
-## Bundled guest (Alpine packages)
+| Component | License | Source and boundary |
+| --- | --- | --- |
+| [anylinuxfs](https://github.com/nohajc/anylinuxfs) | GPL-3.0 | Built from the pinned `vendor/src/anylinuxfs` submodule in a scratch copy with repository patches. `vendor/bin/anylinuxfs` runs as a separate process. Its license is in `vendor/src/anylinuxfs/LICENSE`. Supply the exact corresponding source including modifications and build scripts for distributed binaries. |
+| Linux kernel via [nohajc/libkrunfw](https://github.com/nohajc/libkrunfw/releases) | GPL-2.0 | `build/fetch-prebuilt.sh` retrieves the pinned kernel image and modules from nohajc's fork. They boot inside the microVM. Provide matching kernel and module source, configuration, changes and build scripts under the applicable GPL terms. |
+| [libkrun](https://github.com/containers/libkrun) | Apache-2.0 | Hypervisor runtime from `stable-1.19.x`, pinned through Cargo. It is a dependency of `anylinuxfs` and `vmrunner-sys` and compiled into the backend. |
+| [vmnet-helper](https://github.com/nirs/vmnet-helper/releases) | Apache-2.0 | Apple-signed executable fetched into `vendor/bin/vmnet-helper` and launched separately for the host-only bridge. |
+| [Alpine Linux rootfs](https://hub.docker.com/_/alpine) | Mixed, per package | `build/init-rootfs.sh` checks the pinned arm64 manifest. The runtime uses a digest-only reference. See [`build/alpine-packages.trimmed.txt`](build/alpine-packages.trimmed.txt), [the build audit](build/AUDIT.md) and the [Alpine package index](https://pkgs.alpinelinux.org/packages). |
 
-Release packages ship a prebuilt guest root filesystem (`libexec/ntfsmac/guest/guest.tar.xz`,
-pinned by `build/guest.lock`) so the first mount needs no network. It is built by
-`build/build-guest.sh` from the pinned Alpine base and the trimmed package set above; the exact
-package versions are listed in `build/guest-manifest.txt`. Several of those packages (among them
-`ntfs-3g`, `nfs-utils` and `busybox`) are GPL-licensed. Their complete corresponding source —
-the Alpine `aports` recipes and the upstream source archives, collected by
-`build/guest-source.sh` — is attached to every GitHub release as `ntfsmac-guest-source.tar`,
-and `SOURCES.txt` inside it records the `aports` commit it came from.
+The macOS clients communicate with the external backend through process invocation and with the guest over NFS. They do not link the GPL backend, Linux kernel or guest packages into the MIT host code. This aggregation leaves the source and notice requirements for each distributed component in force. For Apache-2.0 components, include the license, retain the applicable attribution and NOTICE material and mark changes to modified files.
 
-## Why aggregation, not linking
+## Bundled guest and corresponding source
 
-- `anylinuxfs` and `vmnet-helper` are separate executables invoked by
-  ntfsmac's CLI/helper via `exec`/process spawn — no shared address space, no
-  static or dynamic linking against ntfsmac's own binaries.
-- The Linux kernel + Alpine rootfs run as the guest operating system inside a
-  libkrun microVM — an entirely separate machine context from the macOS host
-  process that ntfsmac's own code runs in.
-- `libkrun` is a Cargo dependency of `anylinuxfs` itself (compiled into the
-  `anylinuxfs` binary, not into any ntfsmac-authored binary) — it is upstream's
-  dependency, inherited unmodified via the pinned submodule build.
+`build/build-guest.sh` prepares the offline guest (`libexec/ntfsmac/guest/guest.tar.xz` in the internal runtime layout) and generates [`build/guest.lock`](build/guest.lock) and [`build/guest-manifest.txt`](build/guest-manifest.txt). The manifest identifies the exact package versions. Packages including `ntfs-3g`, `nfs-utils` and `busybox` have GPL obligations.
 
-If you redistribute a build of ntfsmac, you are responsible for complying with
-each of the above licenses for the corresponding vendored/built artifact (e.g.
-including GPL-3.0/GPL-2.0 source-availability obligations for anylinuxfs and the
-kernel, and Apache-2.0 NOTICE requirements for libkrun/vmnet-helper).
+For every release distributing a guest, run `build/guest-source.sh` against the matching manifest. Publish **`ntfsgo-guest-source.tar`** alongside the binary assets as a separate download. Include the Alpine `aports` recipes, patches, upstream source archives and scripts needed to reproduce the distributed packages. `SOURCES.txt` records the `aports` commit. Check completeness and availability before distribution. The guest archive alone does not cover the separate anylinuxfs or kernel source obligations.
+
+## Go Core and desktop dependencies
+
+Go dependencies can be linked into the binaries that use them. Include the license texts, copyright notices, conditions and disclaimers from the exact versions distributed in source and binary distributions.
+
+| Module | License | Use |
+| --- | --- | --- |
+| [golang.org/x/text](https://pkg.go.dev/golang.org/x/text) | [BSD-3-Clause](https://go.googlesource.com/text/+/refs/heads/master/LICENSE) | Unicode handling in Go Core |
+| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | [BSD-3-Clause](https://go.googlesource.com/sys/+/refs/heads/master/LICENSE) | Operating system interfaces for Go Core |
+| [github.com/egoist/mygo](https://github.com/egoist/mygo) | MIT | Planned for the Phase 4 desktop client. Include its copyright and permission notice when integrated. |
+
+Redistributors are responsible for the licenses of all artifacts they ship, including transitive dependencies. Verify each release's exact sources, licenses and notices. A link to an upstream repository alone does not discharge a corresponding-source obligation.

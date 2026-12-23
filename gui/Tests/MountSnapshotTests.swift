@@ -413,7 +413,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
             exitCode: 0
         ),
         mount: CommandResult(
-            output: #"disk8.local:/mnt/ntfsmac-disk8 on /Volumes/相片\040(舊)/家人\040資料%20📷 (nfs, read-only, soft)"#,
+            output: #"disk8.local:/mnt/ntfsgo-disk8 on /Volumes/相片\040(舊)/家人\040資料%20📷 (nfs, read-only, soft)"#,
             exitCode: 0
         )
     )
@@ -435,7 +435,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
 }
 
 @Test func mountTableParserRejectsNonNFSLineWithEmbeddedNFSOptionsText() {
-    let output = "disk8.local:/mnt/ntfsmac-disk8 on /Volumes/备份 (nfs, fake) (apfs, local)"
+    let output = "disk8.local:/mnt/ntfsgo-disk8 on /Volumes/备份 (nfs, fake) (apfs, local)"
     #expect(MountTableParser.parse(output).isEmpty)
 }
 
@@ -452,7 +452,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
             exitCode: 0
         ),
         mount: CommandResult(
-            output: "disk8.local:/mnt/ntfsmac-disk8 on \(nfdPath) (nfs, read-only, soft)",
+            output: "disk8.local:/mnt/ntfsgo-disk8 on \(nfdPath) (nfs, read-only, soft)",
             exitCode: 0
         )
     )
@@ -472,7 +472,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
         ),
         mount: CommandResult(
             output: """
-            disk8.local:/mnt/ntfsmac-disk8 on /Volumes/相片 备份 (nfs, soft)
+            disk8.local:/mnt/ntfsgo-disk8 on /Volumes/相片 备份 (nfs, soft)
             nas.invalid:/share on /Volumes/相片 备份 (nfs, read-only, soft)
             """,
             exitCode: 0
@@ -501,8 +501,8 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
         ),
         mount: CommandResult(
             output: """
-            disk8.local:/mnt/ntfsmac-disk8 on /Volumes/相片 (nfs, soft)
-            disk9.local:/mnt/ntfsmac-disk9 on /Volumes/相片 (nfs, soft)
+            disk8.local:/mnt/ntfsgo-disk8 on /Volumes/相片 (nfs, soft)
+            disk9.local:/mnt/ntfsgo-disk9 on /Volumes/相片 (nfs, soft)
             """,
             exitCode: 0
         )
@@ -531,8 +531,8 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
             status: CommandResult(output: statusOutput, exitCode: 0),
             mount: CommandResult(
                 output: """
-                disk8.local:/mnt/ntfsmac-disk8 on /Volumes/相片一 (nfs, soft)
-                disk8.local:/mnt/ntfsmac-disk8 on /Volumes/相片二 (nfs, soft)
+                disk8.local:/mnt/ntfsgo-disk8 on /Volumes/相片一 (nfs, soft)
+                disk8.local:/mnt/ntfsgo-disk8 on /Volumes/相片二 (nfs, soft)
                 """,
                 exitCode: 0
             )
@@ -570,7 +570,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
             ),
             mount: CommandResult(
                 output: """
-                disk8.local:/mnt/ntfsmac-disk8 on /Volumes/相片 备份 (nfs, soft)
+                disk8.local:/mnt/ntfsgo-disk8 on /Volumes/相片 备份 (nfs, soft)
                 nas.invalid:/share on /Volumes/相片 备份 (nfs, read-only, soft)
                 """,
                 exitCode: 0
@@ -583,7 +583,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
                 exitCode: 0
             ),
             mount: CommandResult(
-                output: "disk8.local:/mnt/ntfsmac-disk8 on /Volumes/cafe\u{0301} (nfs, soft)",
+                output: "disk8.local:/mnt/ntfsgo-disk8 on /Volumes/cafe\u{0301} (nfs, soft)",
                 exitCode: 0
             )
         ),
@@ -594,7 +594,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
                 exitCode: 0
             ),
             mount: CommandResult(
-                output: "172.27.1.2:/mnt/ntfsmac-disk8 on /Volumes/cafe\u{0301} (nfs, soft)",
+                output: "172.27.1.2:/mnt/ntfsgo-disk8 on /Volumes/cafe\u{0301} (nfs, soft)",
                 exitCode: 0
             )
         ),
@@ -648,7 +648,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
         ),
         mount: CommandResult(
             output: """
-            172.27.1.2:/mnt/ntfsmac-disk8 on \(path) (nfs, soft)
+            172.27.1.2:/mnt/ntfsgo-disk8 on \(path) (nfs, soft)
             nas.example:/share on /Volumes/Office Share (nfs, read-only, soft)
             """,
             exitCode: 0
@@ -662,7 +662,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
     #expect(vmnetSnapshot.mounts.count == 1)
     #expect(vmnetSnapshot.mounts[0].isReadOnly == false)
 
-    // A third-party NAS sharing the same path without an ntfsmac mount must fail closed.
+    // A third-party NAS sharing the same path without an ntfsgo mount must fail closed.
     let nasRunner = SnapshotCommandRunner(
         status: CommandResult(
             output: "/dev/disk8 on \(path) (ntfs-3g, mounted by test) VM[cpus: 1, ram: 512 MiB]",
@@ -723,33 +723,33 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
     let path = "/Volumes/相片 备份"
     let statusOutput = "/dev/disk8 on \(path) (ntfs-3g, mounted by test) VM[cpus: 1, ram: 512 MiB]"
 
-    // Corporate 172.16/12 non-/mnt export, wrong ntfsmac-<other> alias, and malformed `.local`
+    // Corporate 172.16/12 non-/mnt export, wrong ntfsgo-<other> alias, and malformed `.local`
     // sources must NEVER pair authoritatively with disk8.
     for badSource in [
         "172.20.0.42:/Office",
         "172.23.0.2:/mnt/",
         "172.23.0.2:/mnt/..",
-        "172.23.0.2:/mnt/ntfsmac-disk9",
-        "172.23.0.2:/mnt/NTFSMAC-DISK9",
-        "172.23.0.2:/mnt/NtFsMaC-Disk9",
-        "172.23.0.2:/mnt/ntfsmac-disk9S2",
+        "172.23.0.2:/mnt/ntfsgo-disk9",
+        "172.23.0.2:/mnt/NTFSGO-DISK9",
+        "172.23.0.2:/mnt/NtFsGo-Disk9",
+        "172.23.0.2:/mnt/ntfsgo-disk9S2",
         "172.27.01.2:/mnt/Test",
         "172.27.300.1:/mnt/Test",
         "disk8.local:/share",
         "disk8.local:/mnt/",
         "disk8.local:/mnt/..",
-        "disk8.local:/mnt/ntfsmac-disk9",
-        "disk8.local:/mnt/NTFSMAC-disk9",
-        "disk8.local:/mnt/NTFSMAC-DISK9",
-        "disk8.local:/mnt/NtFsMaC-Disk9",
-        "disk8.local:/mnt/ntfsmac-disk9S2",
-        "DISK8.local:/mnt/NtFsMaC-Disk9",
+        "disk8.local:/mnt/ntfsgo-disk9",
+        "disk8.local:/mnt/NTFSGO-disk9",
+        "disk8.local:/mnt/NTFSGO-DISK9",
+        "disk8.local:/mnt/NtFsGo-Disk9",
+        "disk8.local:/mnt/ntfsgo-disk9S2",
+        "DISK8.local:/mnt/NtFsGo-Disk9",
         "disk9.local:share",
         "disk9.local:2000:/mnt/Test",
     ] {
-        let isRawWrongAlias = badSource.hasPrefix("172.23.0.2:/mnt/ntfsmac-")
-            || badSource.hasPrefix("172.23.0.2:/mnt/NTFSMAC-")
-            || badSource.hasPrefix("172.23.0.2:/mnt/NtFsMaC-")
+        let isRawWrongAlias = badSource.hasPrefix("172.23.0.2:/mnt/ntfsgo-")
+            || badSource.hasPrefix("172.23.0.2:/mnt/NTFSGO-")
+            || badSource.hasPrefix("172.23.0.2:/mnt/NtFsGo-")
         if isRawWrongAlias {
             if case .vmnetFallback(let exportDev) = MountTableParser.sourceKind(from: badSource) {
                 #expect(exportDev != nil && exportDev != "disk8", "expected mismatched export device for \(badSource)")
@@ -803,7 +803,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
     }
 
     // An unrelated corporate 172.16/12 NAS mounted at another path (/Volumes/Office) is classified
-    // as third-party and does not degrade a valid ntfsmac mount.
+    // as third-party and does not degrade a valid ntfsgo mount.
     let coexistProvider = RealMountSnapshotProvider(
         statusRunner: SnapshotCommandRunner(
             status: CommandResult(output: statusOutput, exitCode: 0),
@@ -813,7 +813,7 @@ private struct SnapshotCommandRunner: PrivilegedCommandRunning {
         nativeReader: {
             .success([
                 NFSMountTableEntry(
-                    source: "disk8.local:/mnt/ntfsmac-disk8",
+                    source: "disk8.local:/mnt/ntfsgo-disk8",
                     mountPoint: path,
                     isReadOnly: false,
                     deviceIdentifier: "disk8"

@@ -152,7 +152,7 @@ make_default_cache() {
 }
 
 @test "trim_main with no --rootfs fails a cache built by another guest profile" {
-  make_default_cache "ntfsmac-alpine-v2|guest=000000000000"
+  make_default_cache "ntfsgo-alpine-v2|guest=000000000000"
   run trim_main
   [ "$status" -eq 1 ]
   [[ "$output" == *"FAIL  cache marker does not match"* ]] || false

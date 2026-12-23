@@ -1,20 +1,20 @@
 #!/bin/bash
-# tests/live/perf-measure.sh — reproducible performance/footprint measurement for one ntfsmac
+# tests/live/perf-measure.sh — reproducible performance/footprint measurement for one ntfsgo
 # NFS mount (next_ver T14). One run = one JSON line appended to --out, plus a human summary.
 #
 # Privacy: output names the device id (diskXsY) only. No volume label, mount path, serial number,
 # IP address, interface name, hostname or username is recorded or printed.
 # Safety: no network access, no PF/route changes. Throughput files are written only under
-# <mountpoint>/ntfsmac-bench/run-<uuid>/ and removed afterwards (ntfsmac-bench/ too, if this run made it). Nothing is formatted or repaired.
+# <mountpoint>/ntfsgo-bench/run-<uuid>/ and removed afterwards (ntfsgo-bench/ too, if this run made it). Nothing is formatted or repaired.
 #
 # Sourcing this file (bats) defines the functions without running main.
 set -euo pipefail
 
 PERF_SCHEMA=1
 PERF_MIN_FREE_KIB=$((3 * 1024 * 1024))
-# Executable basenames that belong to ntfsmac. The libkrun VM runs inside the anylinuxfs process,
+# Executable basenames that belong to ntfsgo. The libkrun VM runs inside the anylinuxfs process,
 # so its RSS is the guest memory the VM has touched.
-PERF_PROCESS_NAMES="anylinuxfs vmnet-helper gvproxy vmproxy ntfsmac-gui com.khr898.ntfsmac.helper"
+PERF_PROCESS_NAMES="anylinuxfs vmnet-helper gvproxy vmproxy ntfsgo-gui io.github.tigatron.ntfsgo.helper"
 
 perf_die() {
   printf 'perf-measure: %s\n' "$1" >&2
@@ -25,14 +25,14 @@ perf_usage() {
   cat <<'USAGE'
 Usage: tests/live/perf-measure.sh --disk diskXsY --scenario NAME [options]
 
-  --disk diskXsY        device that ntfsmac has mounted over NFS (required)
+  --disk diskXsY        device that ntfsgo has mounted over NFS (required)
   --scenario NAME       label for this run, [A-Za-z0-9_-], max 40 chars (required)
   --duration SECONDS    idle sampling window, 1-3600 (default 120)
   --interval SECONDS    process sampling interval, 1-10 (default 1)
   --throughput          also run the sequential and small-file workloads (needs 3 GiB free)
   --parallel N          also run N concurrent writers/readers and N concurrent small-file
                         extracts (2 GiB / N and 5,000 / N each), aggregate rates (1-16)
-  --remount             also time `ntfsmac unmount` + `ntfsmac mount` (asks for a password)
+  --remount             also time `ntfsgo unmount` + `ntfsgo mount` (asks for a password)
   --out FILE            JSON lines file (default next_ver/perf/runs.jsonl)
   -h, --help            this text
 USAGE
@@ -76,8 +76,8 @@ perf_workload_json() {
     "${NTFSMAC_PERF_SMALL_COUNT:-5000}" "$( (( $2 )) && printf '%s' "$2" || printf 'null')"
 }
 
-# perf_find_mountpoint disk — prints the mount point of the ntfsmac NFS mount for that device, or
-# returns 1. ntfsmac mounts are served by `<disk>.local` (optionally `<disk>-N.local`); a mount
+# perf_find_mountpoint disk — prints the mount point of the ntfsgo NFS mount for that device, or
+# returns 1. ntfsgo mounts are served by `<disk>.local` (optionally `<disk>-N.local`); a mount
 # point that only looks similar, or a non-NFS mount, is refused.
 perf_find_mountpoint() {
   local disk="$1" output line source host mount_point
@@ -102,7 +102,7 @@ perf_free_kib() {
   awk 'NR == 2 { print $4; found = 1 } END { if (!found) print 0 }' <<< "$df_output"
 }
 
-# perf_ps_snapshot — "pid rss_kib cpu_pct name" for every ntfsmac process (name = basename).
+# perf_ps_snapshot — "pid rss_kib cpu_pct name" for every ntfsgo process (name = basename).
 perf_ps_snapshot() {
   local ps_bin="${NTFSMAC_PERF_PS_BIN:-/bin/ps}"
   "$ps_bin" -axo pid=,rss=,%cpu=,comm= 2>/dev/null | awk -v names="$PERF_PROCESS_NAMES" '
@@ -245,16 +245,16 @@ perf_purge_cache() {
   fi
 }
 
-# perf_workdir mountpoint — makes <mountpoint>/ntfsmac-bench/run-<uuid>/ and sets PERF_WORK. The
-# one ntfsmac-bench/ folder holds every run, so a drive with data on it is never written elsewhere.
-# A symlinked ntfsmac-bench is refused. perf_workdir_cleanup removes the run folder, and
-# ntfsmac-bench/ only when this run created it and it is empty.
+# perf_workdir mountpoint — makes <mountpoint>/ntfsgo-bench/run-<uuid>/ and sets PERF_WORK. The
+# one ntfsgo-bench/ folder holds every run, so a drive with data on it is never written elsewhere.
+# A symlinked ntfsgo-bench is refused. perf_workdir_cleanup removes the run folder, and
+# ntfsgo-bench/ only when this run created it and it is empty.
 perf_workdir() {
-  PERF_BENCH_DIR="$1/ntfsmac-bench"
+  PERF_BENCH_DIR="$1/ntfsgo-bench"
   PERF_BENCH_CREATED=0
   PERF_WORK=""
   if [[ -L "$PERF_BENCH_DIR" ]]; then
-    printf 'perf-measure: %s is a symlink; refusing to write through it\n' "ntfsmac-bench" >&2
+    printf 'perf-measure: %s is a symlink; refusing to write through it\n' "ntfsgo-bench" >&2
     return 1
   fi
   if [[ ! -d "$PERF_BENCH_DIR" ]]; then
@@ -277,7 +277,7 @@ perf_run_throughput() {
   local work src t0 t1 bytes
   perf_workdir "$mount_point" || return 1
   work="$PERF_WORK"
-  src="$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-perf-src.XXXXXX")"
+  src="$(mktemp -d "${TMPDIR:-/tmp}/ntfsgo-perf-src.XXXXXX")"
   # shellcheck disable=SC2064 # expand now: the paths are fixed for this run
   trap "rm -rf '$src'; perf_workdir_cleanup" EXIT
   bytes=$((seq_mib * 1048576))
@@ -334,7 +334,7 @@ perf_run_parallel() {
   local seq_shares=() small_shares=()
   perf_workdir "$mount_point" || return 1
   work="$PERF_WORK"
-  src="$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-perf-src.XXXXXX")"
+  src="$(mktemp -d "${TMPDIR:-/tmp}/ntfsgo-perf-src.XXXXXX")"
   # shellcheck disable=SC2064 # expand now: the paths are fixed for this run
   trap "rm -rf '$src'; perf_workdir_cleanup" EXIT
   # read loops, not mapfile: /bin/bash on macOS is 3.2
@@ -400,7 +400,7 @@ perf_run_parallel() {
 
 # perf_remount disk — prints "unmount_ms N" and "mount_ms N"; returns 1 if either step fails.
 perf_remount() {
-  local disk="$1" ntfsmac_bin="${NTFSMAC_PERF_NTFSMAC_BIN:-ntfsmac}" t0 t1
+  local disk="$1" ntfsmac_bin="${NTFSMAC_PERF_NTFSMAC_BIN:-ntfsgo}" t0 t1
   t0="$(perf_now_ms)"
   "$ntfsmac_bin" unmount "$disk" >/dev/null || return 1
   t1="$(perf_now_ms)"
@@ -482,7 +482,7 @@ perf_main() {
   [[ "$(id -u)" -ne 0 ]] || perf_die "run as your user, not root (sudo is asked for only where needed)"
 
   local mount_point
-  mount_point="$(perf_find_mountpoint "$disk")" || perf_die "$disk is not mounted by ntfsmac over NFS"
+  mount_point="$(perf_find_mountpoint "$disk")" || perf_die "$disk is not mounted by ntfsgo over NFS"
   if (( throughput || parallel )); then
     local free_kib
     free_kib="$(perf_free_kib "$mount_point")"
@@ -533,7 +533,7 @@ perf_main() {
   line="$(printf '{"schema":%s,"scenario":%s,"disk":%s,"started_at":%s,"duration_s":%s,' \
     "$PERF_SCHEMA" "$(perf_json_string "$scenario")" "$(perf_json_string "$disk")" \
     "$(perf_json_string "$started_at")" "$duration")"
-  line+="$(printf '"env":{"macos":%s,"chip":%s,"ntfsmac":%s,"vcpus":%s,"ram_mib":%s,"drive_model":%s},' \
+  line+="$(printf '"env":{"macos":%s,"chip":%s,"ntfsgo":%s,"vcpus":%s,"ram_mib":%s,"drive_model":%s},' \
     "$(perf_json_string "$(sw_vers -productVersion 2>/dev/null || true)")" \
     "$(perf_json_string "$(sysctl -n machdep.cpu.brand_string 2>/dev/null || true)")" \
     "$(perf_json_string "$NTFSMAC_VERSION ($NTFSMAC_BUILD_VERSION)")" \

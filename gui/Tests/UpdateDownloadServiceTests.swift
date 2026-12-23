@@ -44,7 +44,7 @@ private final class ProgressCollector: @unchecked Sendable {
 
     let collector = ProgressCollector()
     let downloadedURL = try await service.download(
-        from: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg")!,
+        from: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg")!,
         progress: { collector.add($0) }
     )
 
@@ -64,7 +64,7 @@ private final class ProgressCollector: @unchecked Sendable {
 
     await #expect(throws: SimulatedError.networkLost) {
         _ = try await service.download(
-            from: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg")!,
+            from: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg")!,
             progress: { _ in }
         )
     }

@@ -22,7 +22,7 @@ public protocol DiskEventMonitoring: AnyObject, Sendable {
 /// When a session is first scheduled, DA reports every disk that already exists as "appeared".
 /// After debouncing that is at most one extra scan at launch, which is accepted here.
 public final class DiskArbitrationEventMonitor: DiskEventMonitoring, @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.khr898.ntfsmac.disk-events")
+    private let queue = DispatchQueue(label: "io.github.tigatron.ntfsgo.disk-events")
     private var session: DASession?
     private var handler: (@Sendable () -> Void)?
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/build/package-app.bats — build/package-app.sh acceptance checks.
 #
-# Assembles dist/ntfsmac.app from the swift build release binaries + gui/Info.plist +
+# Assembles dist/NTFSGo.app from the swift build release binaries + gui/Info.plist +
 # gui/Resources/AppIcon.icns + the privileged helper. Ad-hoc signs everything (L4).
 
 setup() {
@@ -13,21 +13,21 @@ setup() {
 
   # Real Mach-O fixtures (codesign needs a real binary) standing in for the swift-build
   # release output, named exactly what `swift build -c release` would produce.
-  cp /bin/echo "$RELEASE_DIR/ntfsmac-gui"
-  local mock_c="$(mktemp).c"
+  cp /bin/echo "$RELEASE_DIR/ntfsgo-gui"
+  local mock_c="$RELEASE_DIR/mock.c"
   printf '#include <stdio.h>\n#include <string.h>\nint main(int argc, char **argv) {\n  if (argc > 1 && strcmp(argv[1], "--print-tree-hash") == 0) {\n    printf("mocktreehash1234567890abcdef123\\n");\n  }\n  return 0;\n}\n' > "$mock_c"
   if command -v xcrun >/dev/null 2>&1; then
-    xcrun --sdk macosx clang "$mock_c" -o "$RELEASE_DIR/ntfsmac-helper"
+    xcrun --sdk macosx clang "$mock_c" -o "$RELEASE_DIR/ntfsgo-helper"
   else
-    clang "$mock_c" -o "$RELEASE_DIR/ntfsmac-helper"
+    clang "$mock_c" -o "$RELEASE_DIR/ntfsgo-helper"
   fi
   rm -f "$mock_c"
-  chmod +x "$RELEASE_DIR/ntfsmac-gui" "$RELEASE_DIR/ntfsmac-helper"
+  chmod +x "$RELEASE_DIR/ntfsgo-gui" "$RELEASE_DIR/ntfsgo-helper"
 
   export NTFSMAC_SWIFT_RELEASE_DIR="$RELEASE_DIR"
   export NTFSMAC_APP_OUT_DIR="$OUT_DIR"
   export NTFSMAC_SKIP_SWIFT_BUILD=1
-  APP="$OUT_DIR/ntfsmac.app"
+  APP="$OUT_DIR/NTFSGo.app"
 
   # T16c: a stand-in bundled guest pinned to this checkout's runtime version.
   (
@@ -49,15 +49,21 @@ teardown() {
   [ -x "$SCRIPT" ]
 }
 
-@test "assembles ntfsmac.app with the expected bundle structure" {
+@test "assembles NTFSGo.app with the expected bundle structure" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ -d "$APP" ]
   [ -f "$APP/Contents/Info.plist" ]
-  [ -f "$APP/Contents/MacOS/ntfsmac-gui" ]
+  [ -f "$APP/Contents/MacOS/ntfsgo-gui" ]
   [ -f "$APP/Contents/Resources/AppIcon.icns" ]
+  cmp "$REPO_ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
+  cmp "$REPO_ROOT/THIRD_PARTY_LICENSES.md" "$APP/Contents/Resources/THIRD_PARTY_LICENSES.md"
+  cmp "$REPO_ROOT/vendor/src/anylinuxfs/LICENSE" "$APP/Contents/Resources/anylinuxfs-LICENSE"
+  run codesign -d -r- "$APP"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'designated => identifier "io.github.tigatron.ntfsgo"'* ]] || false
   [ -f "$APP/Contents/Resources/cli-src/cli/pf/ntfsmac.anchor.tmpl" ]
-  [ -f "$APP/Contents/Library/LaunchServices/com.khr898.ntfsmac.helper" ]
+  [ -f "$APP/Contents/Library/LaunchServices/io.github.tigatron.ntfsgo.helper" ]
 }
 
 @test "Contents/Info.plist declares CFBundleExecutable matching the launcher binary" {
@@ -65,7 +71,7 @@ teardown() {
   [ "$status" -eq 0 ]
   run /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist"
   [ "$status" -eq 0 ]
-  [ "$output" = "ntfsmac-gui" ]
+  [ "$output" = "ntfsgo-gui" ]
 }
 
 @test "GUI Info.plist is the single product version source for helper and CLI diagnostics" {
@@ -96,11 +102,11 @@ teardown() {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
 
-  run codesign -dv "$APP/Contents/Library/LaunchServices/com.khr898.ntfsmac.helper"
+  run codesign -dv "$APP/Contents/Library/LaunchServices/io.github.tigatron.ntfsgo.helper"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Signature=adhoc"* ]] || false
 
-  run codesign -dv "$APP/Contents/MacOS/ntfsmac-gui"
+  run codesign -dv "$APP/Contents/MacOS/ntfsgo-gui"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Signature=adhoc"* ]] || false
 
@@ -111,7 +117,7 @@ teardown() {
 
 @test "Package.swift embeds the helper's Info.plist/launchd.plist sections SMJobBless needs" {
   # The Mach-O __info_plist/__launchd_plist sections are added at `swift build` link time
-  # (Package.swift's linkerSettings on the ntfsmac-helper target), not by this script — this
+  # (Package.swift's linkerSettings on the ntfsgo-helper target), not by this script — this
   # script only copies+signs the already-linked binary. A fixture binary standing in for the
   # real swift-build output has no such sections, so verify the linker wiring statically
   # instead of otool-ing a fixture that was never actually linked with these flags.
@@ -127,7 +133,7 @@ teardown() {
 }
 
 @test "fails clearly when the swift release binaries are missing" {
-  rm -f "$RELEASE_DIR/ntfsmac-gui"
+  rm -f "$RELEASE_DIR/ntfsgo-gui"
   run "$SCRIPT"
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]]
@@ -149,12 +155,12 @@ teardown() {
   local src_dir="$RELEASE_DIR/leakmarker-src"
   mkdir -p "$src_dir"
   printf 'int main(void) { return 0; }\n' > "$src_dir/gui.c"
-  (cd "$src_dir" && xcrun --sdk macosx clang -g -c gui.c -o gui.o && xcrun --sdk macosx clang gui.o -o "$RELEASE_DIR/ntfsmac-gui")
-  grep -qaF leakmarker-src "$RELEASE_DIR/ntfsmac-gui"
+  (cd "$src_dir" && xcrun --sdk macosx clang -g -c gui.c -o gui.o && xcrun --sdk macosx clang gui.o -o "$RELEASE_DIR/ntfsgo-gui")
+  grep -qaF leakmarker-src "$RELEASE_DIR/ntfsgo-gui"
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  ! grep -qaF leakmarker-src "$APP/Contents/MacOS/ntfsmac-gui" || false
-  codesign --verify --strict "$APP/Contents/MacOS/ntfsmac-gui"
+  ! grep -qaF leakmarker-src "$APP/Contents/MacOS/ntfsgo-gui" || false
+  codesign --verify --strict "$APP/Contents/MacOS/ntfsgo-gui"
 }
 
 @test "package-app: a shipped binary that still names this checkout is a HARD-STOP" {

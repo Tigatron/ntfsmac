@@ -1,158 +1,76 @@
-# ntfsmac
+# ntfsgo
 
-NTFS read/write (and ext2/3/4) on Apple Silicon macOS — no kernel extension, no SIP changes.
+**NTFSGo is a fork of [khr898/ntfsmac](https://github.com/khr898/ntfsmac)** (MIT, Copyright (c) 2026 Kaveen (khr898)). The original project code and our changes remain under the [MIT License](LICENSE). Bundled components and Go dependencies retain their own licenses. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for redistribution and source obligations.
 
-macOS can't write to NTFS. The usual fixes are a kernel extension or a paid driver. ntfsmac
-takes a third path: a small Linux microVM ([`anylinuxfs`](https://github.com/nohajc/anylinuxfs),
-running `ntfs-3g`) does the writing, and macOS mounts the drive from it over NFS on a private,
-host-only network. It comes as a command-line tool and a menu-bar app.
+NTFSGo gives Apple Silicon Macs read/write access to NTFS without a kernel extension or changes to System Integrity Protection. [anylinuxfs](https://github.com/nohajc/anylinuxfs) runs `ntfs-3g` in a small Linux VM. macOS mounts its export over a private vmnet bridge using soft NFS. The current desktop interface is a SwiftUI menu-bar app.
 
-<div align="center">
-  <table>
-    <tr>
-      <td valign="middle" align="center"><img src="docs/screenshots/ss1.jpg" alt="ntfsmac popup screenshot 1" width="250"></td>
-      <td valign="middle" align="center"><img src="docs/screenshots/ss2.jpg" alt="ntfsmac popup screenshot 2" width="250"></td>
-      <td valign="middle" align="center"><img src="docs/screenshots/ss3.jpg" alt="ntfsmac popup screenshot 3" width="250"></td>
-    </tr>
-  </table>
-</div>
+**Development status** — Phase 1 covers the fork's identity, Unicode path handling and Go preflight checks. There is no published NTFSGo installer or Homebrew tap documented here. The shell mount dispatcher and the Go preflight command are separate entry points during this phase.
 
-## Features
+## Check names before copying
 
-**Drives**
-- Read/write NTFS, plus ext2, ext3 and ext4 (detected automatically).
-- BitLocker-encrypted volumes, unlocked with your password or 48-digit recovery key.
-- Partitions (`disk4s1`) and unpartitioned whole disks (`disk4`, e.g. BitLocker To Go sticks).
-- Several drives mounted at once, each with its own status and speed.
-- Read-only mounts, and an opt-in kernel `ntfs3` driver (`ntfs-3g` is the default).
+The `pr/unicode-paths` work preserves multibyte volume labels and Chinese mount paths. Where a label would be unsafe as an NFS export, the guest uses an ASCII alias such as `/mnt/ntfsgo-disk4s1`. Finder can still show the original label.
 
-**App**
-- Menu-bar app, no Dock icon. The icon shows the state at a glance: grey idle, blue mounting,
-  green mounted, yellow read-only (the drive needs a Windows check), red error.
-- Unlock BitLocker drives from the popover, including from the read-only banner.
-- Guides you through Full Disk Access on setup.
-- Updates itself from Settings, and won't restart while a drive is mounted.
+There is a separate limit on **each filename or directory name**. The Linux guest allows 255 UTF-8 bytes per component. For example, 85 copies of `中` fit exactly, while 86 need 258 bytes. A name that is legal on NTFS can exceed this limit. Two names in one directory may also look identical if a listing cuts them at the same prefix.
 
-**Setup and updates**
-- Works offline from the first mount: releases ship the Linux guest system.
-- Install with Homebrew: a formula for the CLI, a cask for the app.
-- The CLI and the app are separate products. Install either or both; they never share files,
-  settings or the guest, and uninstalling one leaves the other alone.
-- Updates install fresh: nothing from the previous version is left behind.
-- Uninstalling removes everything ntfsmac created.
+The Go Core command `ntfsgo preflight` checks for overlong components and shared-prefix collisions in both scan modes. Check the original names before copying. If the mounted view already shows truncated or ambiguous names, avoid renaming, overwriting or deleting them through that mount. See [Unicode paths and verification scope](docs/dev/Unicode-Paths.md).
 
-**Network and privacy**
-- Nothing is downloaded after install: the Linux guest ships with the app and the CLI, so
-  restrictive networks and proxies don't matter.
-- Works alongside iCloud Private Relay and VPNs.
-- Each mount gets its own firewall rules and network route, and removing them never touches
-  another mount's.
-- Admin approval is asked for every privileged action and never kept between actions.
-- Diagnostics for bug reports, free of local paths and network details.
+## Coexistence with upstream
 
-## Requirements
+NTFSGo uses its own app, helper, authorization rights, preferences and runtime paths. An existing `ntfsmac` installation can stay installed. Leave its app, helper, `/usr/local/ntfsmac` and its `ntfsmac-app` and `ntfsmac-cli` folders in place. Use one product at a time for a given physical drive.
 
-- Apple Silicon Mac (no Intel support).
-- macOS 13 Ventura or later.
-
-## Install
-
-```sh
-brew tap khr898/ntfsmac
-brew install ntfsmac          # command-line tool
-brew install --cask ntfsmac   # menu-bar app
-```
-
-Or download the `.dmg` from [Releases](../../releases).
-
-## Usage
-
-```sh
-ntfsmac mount [disk4s1] [mount_point]   # omit the disk to pick from a list
-ntfsmac unmount [disk4s1]               # omit to pick from mounted drives
-ntfsmac diagnose [--json]               # read-only health check
-ntfsmac uninstall                       # removes the CLI, its guest, settings and logs
-ntfsmac help
-```
-
-Mount options:
-
-| Option | Effect |
+| Resource | NTFSGo identity |
 | --- | --- |
-| `--read-only` | Mount read-only. |
-| `--fs-driver ntfs3` | Use the kernel `ntfs3` driver instead of `ntfs-3g`. |
-| `--bitlocker-credential-stdin` | Read the BitLocker password or recovery key from stdin. |
-| `--preserve-private-relay` | Keep iCloud Private Relay and VPNs running during the mount. |
-| `--ignore-permissions` | Files appear owned by you (applied automatically to ext drives). |
+| Application and disk image | `NTFSGo.app`, `NTFSGo.dmg` |
+| Bundle ID | `io.github.tigatron.ntfsgo` |
+| Helper, Mach service and launch daemon | `io.github.tigatron.ntfsgo.helper` |
+| Root-owned app runtime | `/Library/Application Support/io.github.tigatron.ntfsgo/runtime` |
+| Shell CLI prefix and command | `/usr/local/ntfsgo`, `/usr/local/bin/ntfsgo` |
+| Shared per-user guest and settings | `~/Library/Application Support/ntfsgo` |
+| Shared per-user logs | `~/Library/Logs/ntfsgo` |
 
-### BitLocker
+The app and CLI share user data. Removing that data affects both. The app's privileged helper only runs the verified runtime at its fixed path. Read the [security policy](SECURITY.md) before testing privileged operations. Builds are ad-hoc signed and unnotarized.
 
-In the app, click **Mount** on a drive marked `BitLocker` and enter your password or recovery
-key. In the CLI, `ntfsmac mount disk4s1` asks for it without echoing. For scripts, pipe it in:
+## Develop and verify
+
+Use an Apple Silicon Mac with macOS 13 or later, Xcode with Swift 6, and Go 1.27+. From the repository root, initialize the pinned submodule if needed and run the host tests. Because top-level `vendor/` holds the non-Go microVM backend (`anylinuxfs`, `vmnet-helper`, kernel) rather than Go module vendoring, pass `-mod=readonly` (or export `GOFLAGS=-mod=readonly`) for Go commands.
 
 ```sh
-op read "op://vault/drive/password" | ntfsmac mount disk4s1 --bitlocker-credential-stdin
+git submodule update --init --recursive
+swift test
+go test -mod=readonly ./...
 ```
 
-The key is never saved, and never appears in shell history, process listings or logs.
+For a checkout with the Go Core command, inspect its current options directly.
+
+```sh
+go run -mod=readonly ./cmd/ntfsgo preflight --help
+```
+
+With Bats installed, these checks exercise the patch and host-side mount parsing without mounting a real drive.
+
+```sh
+git -C vendor/src/anylinuxfs apply --check ../../../build/lib/unicode-paths.patch
+bats tests/build/unicode-paths.bats tests/cli/unicode-paths.bats tests/cli/nfs-transport.bats
+```
+
+## Roadmap
+
+| Phase | Status | Scope |
+| --- | --- | --- |
+| 1 | Completed | Independent identity, inherited Unicode fixes and dual-mode Go Core name checks |
+| 2 | Planned | Share the verified runtime across clients and extend the privileged helper |
+| 3 | Planned | Give agents a CLI with predictable output and errors |
+| 4 | Planned | Replace the SwiftUI menu bar with a MyGo desktop client using the same Go Core |
 
 ## Troubleshooting
 
-Run `ntfsmac diagnose` first (in the app: **Diagnose**). It only reads, never changes anything.
-Fix the first line it marks as a problem; `overall: degraded` means one of them failed.
+Start with **Diagnose** in the app or `ntfsgo diagnose --json` in a staged shell CLI. The bridge normally appears down when idle. If macOS asks for Full Disk Access, verify that the helper is `io.github.tigatron.ntfsgo.helper` before approving it.
 
-- **Missing or quarantined binaries, kernel or version mismatch**: reinstall
-  (`brew reinstall ntfsmac`, or reinstall the app).
-- **`vmnet bridge: down` while mounting**: approve the network permission prompt and retry.
-  It's normally `down` when nothing is mounted.
-- **Full Disk Access**: macOS may list the helper as `com.khr898.ntfsmac.helper` with a
-  generic icon. That's ntfsmac; enable it.
-- **`Operation not permitted` from Terminal on a mounted drive**: the drive is writable, but
-  Terminal needs Full Disk Access to write to it (System Settings → Privacy & Security → Full
-  Disk Access). Finder works without it.
-- **"An older ntfsmac helper is still installed"**: macOS won't replace a helper that reports
-  a higher build number than the app's. Remove it, then press **Retry** in the app:
+If setup reports that an older NTFSGo helper cannot be replaced, unmount all drives and quit NTFSGo first. Verify the two files below belong to this fork before removing the stale helper. Reopen the app and retry setup.
 
-  ```bash
-  sudo launchctl bootout system/com.khr898.ntfsmac.helper
-  sudo rm -f /Library/LaunchDaemons/com.khr898.ntfsmac.helper.plist /Library/PrivilegedHelperTools/com.khr898.ntfsmac.helper
-  ```
-- **"The disk you attached was not readable"**: usually a BitLocker or unpartitioned drive.
-  Mount it by its whole-disk name, e.g. `ntfsmac mount disk4`.
-
-Filing a bug? Attach `ntfsmac diagnose --json` (in the app: ⌘-click **Diagnose** to save it),
-your macOS version and Mac model, and the disk identifier you used. Security issues go through
-[SECURITY.md](SECURITY.md), not public issues.
-
-## How it works
-
-```
-macOS ── NFS (soft mount) ──> private vmnet bridge ──> Linux microVM ── ntfs-3g ──> drive
+```sh
+sudo launchctl bootout system/io.github.tigatron.ntfsgo.helper
+sudo rm -f /Library/LaunchDaemons/io.github.tigatron.ntfsgo.helper.plist /Library/PrivilegedHelperTools/io.github.tigatron.ntfsgo.helper
 ```
 
-Everything that mounts, unmounts or changes firewall and route state goes through one
-privileged helper; the app never runs `sudo` itself. ntfsmac is ad-hoc signed (no paid Apple
-Developer account, no notarization), so it's distributed only through its own Homebrew tap and
-GitHub Releases.
-
-### Why the password prompts?
-
-ntfsmac never keeps admin rights between actions. Each privileged action asks macOS for
-approval scoped to that one action, so nothing else on your Mac can reuse it.
-
-| Action | Prompt |
-| --- | --- |
-| Mount or unmount a drive | every time |
-| Unmount all / quit with drives mounted | once |
-| First-time setup, uninstall from the app | once |
-| Listing drives, status, Full Disk Access check | never |
-| CLI `mount` / `unmount` / `uninstall` | every time |
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Using an AI coding agent? Start with
-[CLAUDE.md](CLAUDE.md) (also [AGENTS.md](AGENTS.md)).
-
-## License
-
-MIT — see [LICENSE](LICENSE). Third-party components: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+For development and release checks see [CONTRIBUTING.md](CONTRIBUTING.md). Report suspected vulnerabilities privately as described in [SECURITY.md](SECURITY.md).

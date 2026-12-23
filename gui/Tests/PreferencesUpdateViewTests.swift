@@ -13,7 +13,7 @@ private struct FakeCheckService: ReleaseChecking {
 @Test func preferencesViewRendersUpdateRowInIdleState() {
     let updater = AppUpdateController(checkService: FakeCheckService(info: nil))
     let view = PreferencesView(
-        settings: Settings(defaults: UserDefaults(suiteName: "com.khr898.ntfsmac.tests.update.idle.\(UUID().uuidString)")!),
+        settings: Settings(defaults: UserDefaults(suiteName: "io.github.tigatron.ntfsgo.tests.update.idle.\(UUID().uuidString)")!),
         installer: HelperInstaller(),
         uninstaller: HelperUninstaller(),
         updater: updater,
@@ -33,7 +33,7 @@ private struct FakeCheckService: ReleaseChecking {
     updater.forceStateForTesting(.upToDate)
 
     let view = PreferencesView(
-        settings: Settings(defaults: UserDefaults(suiteName: "com.khr898.ntfsmac.tests.update.uptodate.\(UUID().uuidString)")!),
+        settings: Settings(defaults: UserDefaults(suiteName: "io.github.tigatron.ntfsgo.tests.update.uptodate.\(UUID().uuidString)")!),
         installer: HelperInstaller(),
         uninstaller: HelperUninstaller(),
         updater: updater,
@@ -51,7 +51,7 @@ private struct FakeCheckService: ReleaseChecking {
 @Test func preferencesViewRendersUpdateAvailableAndReadyToRestartStates() {
     let info = ReleaseUpdateInfo(
         tagName: "v2.4.0",
-        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg")!,
+        dmgURL: URL(string: "https://github.com/Tigatron/ntfsmac/releases/download/v2.4.0/NTFSGo.dmg")!,
         assetSize: 5000,
         releaseNotes: "Update notes"
     )
@@ -59,7 +59,7 @@ private struct FakeCheckService: ReleaseChecking {
     updater.forceStateForTesting(.updateAvailable(info))
 
     let viewAvailable = PreferencesView(
-        settings: Settings(defaults: UserDefaults(suiteName: "com.khr898.ntfsmac.tests.update.avail.\(UUID().uuidString)")!),
+        settings: Settings(defaults: UserDefaults(suiteName: "io.github.tigatron.ntfsgo.tests.update.avail.\(UUID().uuidString)")!),
         installer: HelperInstaller(),
         uninstaller: HelperUninstaller(),
         updater: updater,
@@ -72,7 +72,7 @@ private struct FakeCheckService: ReleaseChecking {
     // Ready to restart with no active mounts
     updater.forceStateForTesting(.readyToRestart(stagedAppURL: URL(fileURLWithPath: "/tmp/staged.app"), version: "2.4.0"))
     let viewReady = PreferencesView(
-        settings: Settings(defaults: UserDefaults(suiteName: "com.khr898.ntfsmac.tests.update.ready.\(UUID().uuidString)")!),
+        settings: Settings(defaults: UserDefaults(suiteName: "io.github.tigatron.ntfsgo.tests.update.ready.\(UUID().uuidString)")!),
         installer: HelperInstaller(),
         uninstaller: HelperUninstaller(),
         updater: updater,
@@ -84,7 +84,7 @@ private struct FakeCheckService: ReleaseChecking {
 
     // Ready to restart with active mounts present
     let viewBlocked = PreferencesView(
-        settings: Settings(defaults: UserDefaults(suiteName: "com.khr898.ntfsmac.tests.update.blocked.\(UUID().uuidString)")!),
+        settings: Settings(defaults: UserDefaults(suiteName: "io.github.tigatron.ntfsgo.tests.update.blocked.\(UUID().uuidString)")!),
         installer: HelperInstaller(),
         uninstaller: HelperUninstaller(),
         updater: updater,

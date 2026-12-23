@@ -1,5 +1,5 @@
 #!/bin/bash
-# tests/live/verify-trim.sh — checks a guest rootfs built by a trimmed ntfsmac after its first boot.
+# tests/live/verify-trim.sh — checks a guest rootfs built by a trimmed ntfsgo after its first boot.
 #
 # Run as your own user after one mount has initialized the guest (no sudo needed). It reads the
 # rootfs only; it never boots the VM or touches a drive. It prints guest-relative paths only.
@@ -222,8 +222,8 @@ trim_main() {
   cat <<'EOF'
 
 Manual drive gate (T16) — run each with this build before merging the trim branch:
-  1. NTFS (ntfs-3g): ntfsmac mount <disk>, write + read back a file, ntfsmac unmount <disk>
-  2. NTFS (ntfs3):   ntfsmac mount --fs-driver ntfs3 <disk>, same write/read/unmount
+  1. NTFS (ntfs-3g): ntfsgo mount <disk>, write + read back a file, ntfsgo unmount <disk>
+  2. NTFS (ntfs3):   ntfsgo mount --fs-driver ntfs3 <disk>, same write/read/unmount
   3. ext4 drive:     mount, list files, unmount
   4. BitLocker:      mount with the recovery key, read a file, unmount
   5. Hot-unplug:     unplug a mounted drive; the Mac must not panic, the mount must clear

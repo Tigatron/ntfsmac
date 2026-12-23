@@ -39,7 +39,7 @@ private final class ScriptBox: @unchecked Sendable {
     let service = RealAppRelaunchService(terminator: { tracker.terminate() })
 
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let stagedApp = tempDir.appendingPathComponent("ntfsmac.app")
+    let stagedApp = tempDir.appendingPathComponent("NTFSGo.app")
     let targetApp = tempDir.appendingPathComponent("target.app")
 
     #expect(throws: AppRelaunchError.activeMountsPresent) {
@@ -58,10 +58,10 @@ private final class ScriptBox: @unchecked Sendable {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let stagedApp = tempDir.appendingPathComponent("ntfsmac.app")
+    let stagedApp = tempDir.appendingPathComponent("NTFSGo.app")
     let contents = stagedApp.appendingPathComponent("Contents/MacOS")
     try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-    try "bin".write(to: contents.appendingPathComponent("ntfsmac-gui"), atomically: true, encoding: .utf8)
+    try "bin".write(to: contents.appendingPathComponent("ntfsgo-gui"), atomically: true, encoding: .utf8)
 
     let targetApp = tempDir.appendingPathComponent("target.app")
 

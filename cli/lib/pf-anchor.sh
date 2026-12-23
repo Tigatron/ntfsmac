@@ -2,7 +2,7 @@
 # cli/lib/pf-anchor.sh — 1-pf-rules (PLAN.md §6, L2, L8; Phase 1 defense-in-depth).
 #
 # Renders one per-session anchor for a measured /30 + bridge. The installed anchor lives below
-# `com.apple/ntfsmac-diskNsM`, a direct child reached by macOS's default `anchor "com.apple/*"`
+# `com.apple/ntfsgo-diskNsM`, a direct child reached by macOS's default `anchor "com.apple/*"`
 # rule (PF wildcard anchors do not recurse into grandchildren). Rules
 # use `quick` and are interface/subnet-scoped so they cannot turn a nested anchor into a global
 # host firewall.

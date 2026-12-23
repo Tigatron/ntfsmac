@@ -39,7 +39,7 @@ write_state() {
 schema=1
 session=$session
 endpoint=$endpoint
-anchor=com.apple/ntfsmac-$session
+anchor=com.apple/ntfsgo-$session
 pf_token=$token
 route_owned=$route_owned
 interface=bridge100
@@ -54,7 +54,7 @@ STATE
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk3s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]] || false
+  [[ "$output" == *"-a com.apple/ntfsgo-disk2s1 -F rules"* ]] || false
   [[ "$output" == *"-X A1B2"* ]] || false
   [[ "$output" != *"disk3s1"* ]] || false
   run cat "$ROUTE_LOG"
@@ -86,7 +86,7 @@ STATE
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk3s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" != *"-a com.apple/ntfsmac -F rules"* ]] || false
+  [[ "$output" != *"-a com.apple/ntfsgo -F rules"* ]] || false
   [[ "$output" != $'-F rules\n-F rules'* ]]
 }
 

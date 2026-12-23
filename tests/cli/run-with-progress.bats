@@ -33,15 +33,13 @@ setup() {
 }
 
 @test "does not leave the killed process running" {
-  run_with_progress 1 1 "test" - sleep 30 &
-  local watchdog_pid=$!
-  # run_with_progress itself returns 124 on this path (a "failure" exit code) — the point of
-  # this test is only whether the killed `sleep 30` is still alive afterward, not the
-  # watchdog's own exit status (already covered above).
-  wait "$watchdog_pid" || true
-  sleep 1
-  # No leaked `sleep 30` from this test should still be alive.
-  ! pgrep -f "sleep 30" >/dev/null 2>&1
+  # Track just our child. Other clients or tests can also be running sleep.
+  local marker="$BATS_TEST_TMPDIR/child.pid" child_pid
+  run run_with_progress 1 1 "test" "$marker" /bin/sh -c 'echo "$$"; exec sleep 30'
+  [ "$status" -eq 124 ]
+  child_pid="$(cat "$marker")"
+  [[ "$child_pid" =~ ^[0-9]+$ ]]
+  ! kill -0 "$child_pid" 2>/dev/null
 }
 
 @test "kills descendants that detach from a TERM-exiting parent" {

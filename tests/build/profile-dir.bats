@@ -1,7 +1,6 @@
 #!/usr/bin/env bats
-# T16c/D8: anylinuxfs and init-rootfs read their state folder from NTFSMAC_PROFILE_DIR and their log
-# folder from NTFSMAC_LOG_DIR, so the CLI and the GUI each keep a separate guest + settings under
-# ~/Library/Application Support and nothing lands in ~/.anylinuxfs. Unset = upstream behaviour.
+# The CLI and GUI pass the same ntfsgo profile and log paths to the backend through
+# NTFSMAC_PROFILE_DIR and NTFSMAC_LOG_DIR. Unset variables retain upstream behaviour.
 # A set but unsafe value (relative, empty, `..`) is an error, never a silent fallback.
 
 bats_require_minimum_version 1.5.0

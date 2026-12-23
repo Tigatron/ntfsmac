@@ -9,7 +9,7 @@ setup() {
   SCRIPT="$REPO_ROOT/build/build-libblkid-static.sh"
   # Space-free path, same default as the script itself — the repo path has spaces and
   # pkg-config backslash-escapes them, which breaks the .pc path assertions below.
-  STAGE="${NTFSMAC_LIBBLKID_STAGE:-${TMPDIR:-/tmp}/ntfsmac-build/libblkid-static}"
+  STAGE="${NTFSMAC_LIBBLKID_STAGE:-${TMPDIR:-/tmp}/ntfsgo-build/libblkid-static}"
 }
 
 @test "build-libblkid-static.sh exists and is executable" {

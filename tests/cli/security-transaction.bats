@@ -28,9 +28,9 @@ elif [[ "$*" == "-E" ]]; then
   echo 'Token : A1B2C3D4'
 elif [[ "$1" == "-a" && "$3" == "-sr" ]]; then
   session="${2##*-}"
-  echo "pass out quick label ntfsmac-${session}-nfs"
-  echo "block drop quick label ntfsmac-${session}-egress-block"
-  echo "block drop quick label ntfsmac-${session}-ingress-block"
+  echo "pass out quick label ntfsgo-${session}-nfs"
+  echo "block drop quick label ntfsgo-${session}-egress-block"
+  echo "block drop quick label ntfsgo-${session}-ingress-block"
 fi
 exit 0
 STUB
@@ -53,7 +53,7 @@ teardown() {
   [[ "$output" == *"security_pf_policy=enforced reason=PF_EVALUATED"* ]] || false
   [[ "$output" == *"security_overall=enforced reason=SECURITY_ENFORCED"* ]] || false
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
-  run grep -F "anchor=com.apple/ntfsmac-disk2s1" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
+  run grep -F "anchor=com.apple/ntfsgo-disk2s1" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   [ "$status" -eq 0 ]
   run grep -F "pf_token=A1B2C3D4" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   [ "$status" -eq 0 ]
@@ -76,7 +76,7 @@ teardown() {
   [[ "$output" == *"security_prepare_cleanup=enforced reason=PREMOUNT_RESOURCES_RELEASED"* ]] || false
   [ ! -e "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]] || false
+  [[ "$output" == *"-a com.apple/ntfsgo-disk2s1 -F rules"* ]] || false
   [[ "$output" == *"-X A1B2C3D4"* ]]
 }
 
@@ -189,8 +189,8 @@ if [[ "$*" == "-sr" ]]; then
 elif [[ "$*" == "-E" ]]; then
   echo 'Token : A1B2C3D4'
 elif [[ "$1" == "-a" && "$3" == "-sr" ]]; then
-  echo 'pass out quick label ntfsmac-disk2s1-nfs'
-  echo 'block drop quick label ntfsmac-disk2s1-egress-block'
+  echo 'pass out quick label ntfsgo-disk2s1-nfs'
+  echo 'block drop quick label ntfsgo-disk2s1-egress-block'
 fi
 exit 0
 STUB
@@ -210,8 +210,8 @@ if [[ "$*" == "-sr" ]]; then
 elif [[ "$*" == "-E" ]]; then
   echo 'Token : A1B2C3D4'
 elif [[ "$1" == "-a" && "$3" == "-sr" ]]; then
-  echo 'pass out quick label ntfsmac-disk2s1-nfs'
-  echo 'block drop quick label ntfsmac-disk2s1-egress-block'
+  echo 'pass out quick label ntfsgo-disk2s1-nfs'
+  echo 'block drop quick label ntfsgo-disk2s1-egress-block'
 elif [[ "$1" == "-X" ]]; then
   exit 1
 fi
@@ -250,7 +250,7 @@ STUB
   [[ "$output" == *"security_teardown=notEnforced reason=TEARDOWN_INCOMPLETE"* ]] || false
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]] || false
+  [[ "$output" == *"-a com.apple/ntfsgo-disk2s1 -F rules"* ]] || false
   [[ "$output" != *"-X unavailable"* ]]
 }
 
@@ -352,8 +352,8 @@ STUB
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk3s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]] || false
-  [[ "$output" != *"-a com.apple/ntfsmac-disk3s1 -F rules"* ]]
+  [[ "$output" == *"-a com.apple/ntfsgo-disk2s1 -F rules"* ]] || false
+  [[ "$output" != *"-a com.apple/ntfsgo-disk3s1 -F rules"* ]]
 }
 
 @test "failed PF token release preserves session state for a safe retry" {
@@ -376,7 +376,7 @@ STUB
 
 @test "status-source failure preserves every existing protection during reconciliation" {
   mkdir -p "$NTFSMAC_SECURITY_STATE_DIR"
-  printf 'schema=1\nsession=disk2s1\nanchor=com.apple/ntfsmac-disk2s1\npf_token=A1B2\nroute_owned=0\n' \
+  printf 'schema=1\nsession=disk2s1\nanchor=com.apple/ntfsgo-disk2s1\npf_token=A1B2\nroute_owned=0\n' \
     > "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   unset NTFSMAC_SECURITY_STATUS_OUTPUT
   export NTFSMAC_ANYLINUXFS_BIN="$STUB_DIR/missing-anylinuxfs"
@@ -390,7 +390,7 @@ STUB
 
 @test "a wedged status source is bounded and preserves existing protection" {
   mkdir -p "$NTFSMAC_SECURITY_STATE_DIR"
-  printf 'schema=1\nsession=disk2s1\nanchor=com.apple/ntfsmac-disk2s1\npf_token=A1B2\nroute_owned=0\n' \
+  printf 'schema=1\nsession=disk2s1\nanchor=com.apple/ntfsgo-disk2s1\npf_token=A1B2\nroute_owned=0\n' \
     > "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   unset NTFSMAC_SECURITY_STATUS_OUTPUT
   export NTFSMAC_SECURITY_STATUS_TIMEOUT=1
@@ -443,7 +443,7 @@ STUB
     SECURITY_PREPARED_ENDPOINT=172.27.1.2
     SECURITY_PREPARED_SUBNET=172.27.1.0/30
     SECURITY_PREPARED_INTERFACE=bridge100
-    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsgo-disk2s1
     SECURITY_PREPARED_PF_TOKEN=deadbeef123
     SECURITY_PREPARED_PF_STATE=enforced
     SECURITY_PREPARED_PF_REASON=PF_EVALUATED
@@ -478,7 +478,7 @@ STUB
     SECURITY_PREPARED_ENDPOINT=172.27.1.2
     SECURITY_PREPARED_SUBNET=172.27.1.0/30
     SECURITY_PREPARED_INTERFACE=bridge100
-    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsgo-disk2s1
     SECURITY_PREPARED_PF_TOKEN=deadbeef999
     SECURITY_PREPARED_PF_STATE=enforced
     SECURITY_PREPARED_PF_REASON=PF_EVALUATED
@@ -533,7 +533,7 @@ STUB
     SECURITY_PREPARED_ENDPOINT=172.27.1.2
     SECURITY_PREPARED_SUBNET=172.27.1.0/30
     SECURITY_PREPARED_INTERFACE=bridge100
-    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsgo-disk2s1
     SECURITY_PREPARED_PF_TOKEN=aabbcc01
     SECURITY_PREPARED_PF_STATE=enforced
     SECURITY_PREPARED_PF_REASON=PF_EVALUATED
@@ -561,7 +561,7 @@ STUB
     SECURITY_PREPARED_ENDPOINT=172.27.1.2
     SECURITY_PREPARED_SUBNET=172.27.1.0/30
     SECURITY_PREPARED_INTERFACE=bridge100
-    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsgo-disk2s1
     SECURITY_PREPARED_PF_TOKEN=aabbcc02
     SECURITY_PREPARED_PF_STATE=enforced
     SECURITY_PREPARED_PF_REASON=PF_EVALUATED
@@ -609,7 +609,7 @@ STUB
     SECURITY_PREPARED_ENDPOINT=172.27.1.2
     SECURITY_PREPARED_SUBNET=172.27.1.0/30
     SECURITY_PREPARED_INTERFACE=bridge100
-    SECURITY_PREPARED_ANCHOR=com.apple/ntfsmac-disk2s1
+    SECURITY_PREPARED_ANCHOR=com.apple/ntfsgo-disk2s1
     SECURITY_PREPARED_PF_TOKEN=aabbcc03
     SECURITY_PREPARED_PF_STATE=enforced
     SECURITY_PREPARED_PF_REASON=PF_EVALUATED

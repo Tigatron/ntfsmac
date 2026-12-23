@@ -25,7 +25,7 @@ set_nfs_parameters() {
   run "$SCRIPT"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PASS — 1 ntfsmac mount(s)"* ]] || false
+  [[ "$output" == *"PASS — 1 ntfsgo mount(s)"* ]] || false
   [[ "$output" != *"disk6s1"* ]] || false
   [[ "$output" != *"PrivateLabel"* ]] || false
   [[ "$output" != *"172.27.1.2"* ]] || false
@@ -53,7 +53,7 @@ set_nfs_parameters() {
   [[ "$output" == *"not soft"* ]]
 }
 
-@test "soft parameters from an unrelated mount cannot validate a hard ntfsmac mount" {
+@test "soft parameters from an unrelated mount cannot validate a hard ntfsgo mount" {
   export NTFSMAC_LIVE_MOUNT_OUTPUT="disk6s1.local:/mnt/Test on /Volumes/Test (nfs, nodev, nosuid)
 nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_LIVE_NFSSTAT_OUTPUT="/Volumes/Test from disk6s1.local:/mnt/Test
@@ -81,19 +81,19 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 }
 
 @test "whole-disk .local soft mounts (with or without suffix) pass the live transport gate" {
-  export NTFSMAC_LIVE_MOUNT_OUTPUT="disk8.local:/mnt/ntfsmac-disk8 on /Volumes/移动 硬盘 (nfs, nodev, nosuid)
-disk9-1.local:/mnt/ntfsmac-disk9 on /Volumes/备份盘 (nfs, nodev, nosuid)"
-  export NTFSMAC_LIVE_NFSSTAT_OUTPUT="/Volumes/移动 硬盘 from disk8.local:/mnt/ntfsmac-disk8
+  export NTFSMAC_LIVE_MOUNT_OUTPUT="disk8.local:/mnt/ntfsgo-disk8 on /Volumes/移动 硬盘 (nfs, nodev, nosuid)
+disk9-1.local:/mnt/ntfsgo-disk9 on /Volumes/备份盘 (nfs, nodev, nosuid)"
+  export NTFSMAC_LIVE_NFSSTAT_OUTPUT="/Volumes/移动 硬盘 from disk8.local:/mnt/ntfsgo-disk8
   -- Current mount parameters:
      NFS parameters: vers=3,tcp,soft,intr,nolocks
-/Volumes/备份盘 from disk9-1.local:/mnt/ntfsmac-disk9
+/Volumes/备份盘 from disk9-1.local:/mnt/ntfsgo-disk9
   -- Current mount parameters:
      NFS parameters: vers=3,tcp,soft,intr,nolocks"
 
   run "$SCRIPT"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PASS — 2 ntfsmac mount(s)"* ]]
+  [[ "$output" == *"PASS — 2 ntfsgo mount(s)"* ]]
 }
 
 @test "a hard whole-disk mount alongside a soft partitioned mount fails the live transport gate" {

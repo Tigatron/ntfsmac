@@ -1,77 +1,41 @@
-# Security Policy
+# NTFSGo security policy
 
-ntfsmac runs a privileged XPC helper (SMJobBless) that can mount/unmount filesystems and
-touch `pf`/route state, and drives a Linux microVM with a host-only network bridge. Treat
-anything in `helper/`, `gui/Helper/`, `gui/FirstRun/`, and the mount/unmount CLI paths as
-security-sensitive.
+[ntfsgo](https://github.com/Tigatron/ntfsmac) is a fork of [khr898/ntfsmac](https://github.com/khr898/ntfsmac). Its host code and modifications follow the [MIT License](LICENSE). See [third-party licenses](THIRD_PARTY_LICENSES.md) for the separately licensed backend, guest and Go dependencies.
 
-The root mount transaction owns and measures one PF child anchor, PF enable reference, and optional
-exact VPN-bypass route per session before the backend NFS readiness check can complete. The GUI's
-two SECURITY rows ("Network isolated", "pf firewall rules loaded") show that measured state, re-checked
-live through the helper's read-only `securityStatus` call: a ✓ only for `enforced` (or `notRequired`
-when iCloud Private Relay is deliberately kept), a filled ✗ for `notEnforced`, and an outline ✗ when
-the state couldn't be verified. A VPN that captured the guest route turns "Network isolated" into ✗.
+## Report a vulnerability privately
 
-## Reporting a vulnerability
+Use the fork's [private vulnerability reporting form](https://github.com/Tigatron/ntfsmac/security/advisories/new) if available, or contact the fork maintainer privately. Keep sensitive details out of public issues. Include the affected build or commit, macOS version and hardware, the component, steps to reproduce and the expected impact. Remove credentials, recovery keys, personal paths and network addresses from attachments.
 
-Please **do not** open a public GitHub issue for a suspected vulnerability. Instead, email
-the maintainer directly or use GitHub's private
-[security advisory](../../security/advisories/new) form for this repo. Include:
+Report any way to bypass authorization or caller verification, execute user-controlled code as root, select another device, tamper with a staged runtime, escape the guest network or remove another installation's data. Relevant code includes `helper/`, `gui/Helper/`, `gui/FirstRun/`, the install and mount scripts, Go Core and the backend patches.
 
-- Affected component (CLI, GUI, XPC helper, or the vendored microVM path).
-- Steps to reproduce, and the macOS/hardware combination it was found on.
-- Impact you'd expect (e.g. privilege escalation, arbitrary mount target, network bridge
-  escape).
+## Privileged operations
 
-Expect an acknowledgment within a few days. This is a solo-maintained project — response
-time isn't SLA-backed, but security reports get priority over feature work.
+NTFSGo is ad-hoc signed (`codesign -s -`) and unnotarized. An identifier alone cannot establish publisher identity. Every GUI operation that mounts, unmounts or changes PF or routes goes through the SMJobBless XPC helper. GUI code must never run `sudo` directly.
 
-## Scope notes
+- **Caller verification (T12b)** uses the connection's audit token, the running client's `io.github.tigatron.ntfsgo` identifier and strict bundle validation. The SHA-256 of the helper embedded in the caller's app must match the running helper. Its label, Mach service and launch daemon are `io.github.tigatron.ntfsgo.helper`. An attacker can re-sign a modified app with the same identifier and keep the original helper, so per-action authorization is also required.
+- **Authorization (T12a)** requires a fresh administrator approval for each mutating action under `io.github.tigatron.ntfsgo.<op>`. The operations are `mount`, `unmount`, `install`, `remove`, `uninstall` and `teardown`. Rights require admin authentication with `shared=false`, `allow-root=false` and a 30-second timeout. The helper verifies without prompting, rejects missing or weakened rules and rejects replay of a grant for the same operation. The client destroys the grant after use. Only immediate first-run setup can claim the install approval once. An unclaimed approval expires locally after 25 seconds.
+- **Lifetime (T12c)** ends 15 seconds after the last client disconnects when no work remains. Launchd starts the helper on demand. Privileged shell commands use `sudo -k` with the command to avoid reusing or extending a cached session.
 
-- **Signing:** ad-hoc only (`codesign -s -`), no notarization. That's a known, accepted
-  trust-model limitation (see `CLAUDE.md`'s non-negotiables) — reports that just restate
-  "this isn't notarized" without a concrete exploit path aren't actionable findings.
-- **Device validation:** every command path validates device identifiers against
-  `^disk[0-9]+(s[0-9]+)?$` before any shell invocation, in both the CLI and the GUI/helper. A
-  bypass of that check is a valid, high-priority report.
-- **Privilege boundary:** every mount/unmount/pf/route action must route through the
-  SMJobBless XPC helper. A code path that shells out to `sudo` directly from GUI code, or an
-  XPC caller-identity check that can be spoofed, is a valid, high-priority report.
-- **Per-action authorization:** the helper's caller check (code-signing identifier) can't be
-  trusted with ad-hoc signing — any local program can sign itself with that identifier. So every
-  mutating helper call also carries an Authorization Services authorization for that operation's
-  own right (`com.khr898.ntfsmac.<op>`: admin must authenticate, `shared=false` so no other request
-  can reuse the approval, a 30-second `timeout` so the helper can check it, `allow-root=false`). The helper verifies it without UI, accepts each authorization at most once
-  per operation, and refuses all mutating calls if a right is missing or was pre-created with a
-  weaker rule. The GUI destroys each authorization after its call. One exception, on first setup:
-  the approval given to install the helper is handed to the setup step that runs right after it,
-  so setup asks for the password once. Only that step can take it, only once, and it is destroyed
-  unclaimed after 25 seconds (macOS itself accepts it for at most 30). Read-only calls need none:
+| Action | Administrator prompt |
+| --- | --- |
+| Mount or unmount | Every action |
+| Unmount all or quit with drives mounted | Once for the group |
+| First-run helper installation and setup | Once for both steps |
+| Uninstall from Preferences | Once for the two removal steps |
+| List drives, read security status or check Full Disk Access | None |
+| Shell CLI mount, unmount or uninstall | Every invocation |
 
-  | Action | Password / Touch ID prompt |
-  |---|---|
-  | Mount a drive | every time |
-  | Unmount a drive | every time |
-  | Unmount all / Quit with drives mounted | once for all of them |
-  | First-run setup (helper install + setup) | once, covering both |
-  | Uninstall ntfsmac (Preferences) | once (covers both removal steps) |
-  | Listing drives, security status, Full Disk Access check | never (read-only) |
-  | CLI `ntfsmac mount` / `unmount` / `uninstall` | every time (`sudo -k`, no cached sudo session) |
+## Files, installation and updates
 
-  A way to make the helper mount, unmount, stage, remove or uninstall without a fresh admin
-  approval is a valid, high-priority report. The helper doesn't stay resident: it exits 15 s after
-  its last connection closes with nothing running, and launchd starts it again on demand.
-- **Homebrew CLI trust model:** `sudo ntfsmac mount` from the Homebrew tap runs scripts and
-  binaries out of `/opt/homebrew/Cellar/ntfsmac/…`, which belongs to the user who installed
-  Homebrew. That user — or anything running as them — can change what root executes there; this is
-  true of every Homebrew tool you run with `sudo` and isn't treated as a vulnerability. The CLI does
-  refuse to run as root from a tree that *another* account can write (world-writable anywhere in the
-  chain, group-writable outside wheel/admin, or owned by a third user). For a root-owned install,
-  use `install.sh` or the GUI (`/usr/local/ntfsmac`, which `install.sh` refuses to populate unless
-  `/usr/local` and its parents are root-owned and not writable by others). The GUI's privileged
-  helper never runs anything from Homebrew paths.
-- **Files in your home:** root-run install steps never take ownership of or write through paths in
-  your home directory (`~/.anylinuxfs`).
-- **Session ownership:** PF anchors, PF enable references, and VPN-bypass routes are per mount.
-  Teardown must never flush global PF state, delete a default route, or release another active
-  session's resources. Cleanup that cannot be proven stays retryable and non-green.
+The helper verifies the bundled runtime tree against its embedded SHA-256 manifest in root-owned staging under `/private/var/db/io.github.tigatron.ntfsgo`. It uses `/Library/Application Support/io.github.tigatron.ntfsgo/runtime` with root ownership and non-writable ancestry for untrusted users. It must never select executables via a user's PATH or Homebrew. A legacy staged tree at `/usr/local/ntfsgo` is eligible for cleanup only with the helper's marker and no active NFS mount.
+
+The shell installer defaults to `/usr/local/ntfsgo` and checks the prefix and its ancestors. A user-managed installation (including a Homebrew Cellar) can be modified by the installing account. Running its commands as root trusts that account. The CLI rejects trees writable by other accounts. Never recursively change ownership in a user's home or follow a user-created symlink for a privileged write.
+
+The app and CLI share `~/Library/Application Support/ntfsgo` and `~/Library/Logs/ntfsgo`. Cleanup must leave the upstream installation and standalone anylinuxfs files alone. Unmount all drives before installing, removing or replacing a runtime. A bundled guest must match the recorded SHA-256 and runtime version. Verify update signatures before attaching an image.
+
+## Drive and network safety
+
+- Validate device identifiers against `^disk[0-9]+(s[0-9]+)?$` in the CLI and GUI/helper before passing them to external commands. Treat labels and paths as data. Match explicit `/mnt/ntfsgo-<device>` aliases to the expected device. Reject ambiguous ownership. For the 255 UTF-8 byte component limit, see [Unicode paths](docs/dev/Unicode-Paths.md).
+- Use `ntfs-3g` by default. `ntfs3` requires an explicit `--fs-driver ntfs3`. NFS stays `soft` over a host-only vmnet `/30` bridge to reduce hot-unplug risk.
+- The root mount transaction tracks its PF child anchor `com.apple/ntfsgo-<session>`, PF enable reference and optional exact VPN-bypass route under `/var/run/io.github.tigatron.ntfsgo/security`. Measure enforcement before the backend readiness check completes. The helper's read-only `securityStatus` rechecks live state. The GUI shows success for `enforced` or deliberately `notRequired` with Private Relay preserved. A VPN capturing the guest route fails isolation. Unknown results remain unverified.
+- Teardown must never flush global PF rules, delete a default route or release another session's resources. Preserve retryable state when clean removal cannot be proven.

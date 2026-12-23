@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Pure parts of the live performance harness (T14): argument validation, ntfsmac-mount detection,
+# Pure parts of the live performance harness (T14): argument validation, ntfsgo-mount detection,
 # process sampling/aggregation, JSON output. External binaries are fakes; nothing real is measured.
 
 setup() {
@@ -16,10 +16,10 @@ setup() {
   cat > "$STUB_DIR/ps" <<'STUB'
 #!/bin/bash
 cat <<'OUT'
-  101  51200   3.0 /usr/local/ntfsmac/bin/anylinuxfs
-  102   4096   0.5 /usr/local/ntfsmac/libexec/vmnet-helper
-  103  81920   1.0 /Applications/ntfsmac.app/Contents/MacOS/ntfsmac-gui
-  104   2048   0.0 /Library/PrivilegedHelperTools/com.khr898.ntfsmac.helper
+  101  51200   3.0 /usr/local/ntfsgo/bin/anylinuxfs
+  102   4096   0.5 /usr/local/ntfsgo/libexec/vmnet-helper
+  103  81920   1.0 /Applications/NTFSGo.app/Contents/MacOS/ntfsgo-gui
+  104   2048   0.0 /Library/PrivilegedHelperTools/io.github.tigatron.ntfsgo.helper
   105  99999  50.0 /Applications/Some App.app/Contents/MacOS/Some App
   106   1000   0.0 /usr/bin/anylinuxfs-lookalike
 OUT
@@ -41,7 +41,7 @@ assert_valid_json() {
   printf '%s' "$1" | /usr/bin/jq -e . >/dev/null
 }
 
-@test "perf-measure: rejects a device name that fails the ntfsmac regex" {
+@test "perf-measure: rejects a device name that fails the ntfsgo regex" {
   run bash "$SCRIPT" --disk "disk4s2; rm -rf /" --scenario a
   [ "$status" -eq 2 ]
   [[ "$output" == *"invalid --disk"* ]] || false
@@ -68,10 +68,10 @@ assert_valid_json() {
   [[ "$output" == *"required"* ]] || false
 }
 
-@test "perf-measure: refuses a device that is not an ntfsmac NFS mount" {
+@test "perf-measure: refuses a device that is not an ntfsgo NFS mount" {
   run bash "$SCRIPT" --disk disk9s1 --scenario a --duration 1
   [ "$status" -eq 2 ]
-  [[ "$output" == *"not mounted by ntfsmac"* ]] || false
+  [[ "$output" == *"not mounted by ntfsgo"* ]] || false
 }
 
 @test "perf-measure: mount detection ignores look-alike hosts and non-NFS lines" {
@@ -99,13 +99,13 @@ assert_valid_json() {
   [ ! -e "$STUB_DIR/runs.jsonl" ]
 }
 
-@test "perf-measure: process snapshot keeps only ntfsmac executables by exact basename" {
+@test "perf-measure: process snapshot keeps only ntfsgo executables by exact basename" {
   load_functions
   run perf_ps_snapshot
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 4 ]
   [[ "$output" == *"101 51200 3.0 anylinuxfs"* ]] || false
-  [[ "$output" == *"104 2048 0.0 com.khr898.ntfsmac.helper"* ]] || false
+  [[ "$output" == *"104 2048 0.0 io.github.tigatron.ntfsgo.helper"* ]] || false
   [[ "$output" != *"Some App"* ]] || false
   [[ "$output" != *"lookalike"* ]] || false
 }
@@ -171,16 +171,16 @@ TOML
   [[ "$output" == *"anylinuxfs"* ]] || false
 }
 
-@test "perf-measure: --remount times unmount then mount through ntfsmac" {
-  cat > "$STUB_DIR/ntfsmac" <<STUB
+@test "perf-measure: --remount times unmount then mount through ntfsgo" {
+  cat > "$STUB_DIR/ntfsgo" <<STUB
 #!/bin/bash
-echo "\$*" >> "$STUB_DIR/ntfsmac.calls"
+echo "\$*" >> "$STUB_DIR/ntfsgo.calls"
 STUB
-  chmod +x "$STUB_DIR/ntfsmac"
-  export NTFSMAC_PERF_NTFSMAC_BIN="$STUB_DIR/ntfsmac"
+  chmod +x "$STUB_DIR/ntfsgo"
+  export NTFSMAC_PERF_NTFSMAC_BIN="$STUB_DIR/ntfsgo"
   run bash "$SCRIPT" --disk disk4s2 --scenario remount --duration 1 --remount --out "$STUB_DIR/runs.jsonl"
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/ntfsmac.calls")" = $'unmount disk4s2\nmount disk4s2' ]
+  [ "$(cat "$STUB_DIR/ntfsgo.calls")" = $'unmount disk4s2\nmount disk4s2' ]
   line="$(cat "$STUB_DIR/runs.jsonl")"
   assert_valid_json "$line"
   [[ "$line" == *'"unmount_ms":'* ]] || false
@@ -293,10 +293,10 @@ STUB
   [ ! -e "$STUB_DIR/runs.jsonl" ]
 }
 
-@test "perf-measure: workloads write only inside an existing ntfsmac-bench folder and keep it" {
+@test "perf-measure: workloads write only inside an existing ntfsgo-bench folder and keep it" {
   load_functions
   vol="$STUB_DIR/volume"
-  mkdir -p "$vol/ntfsmac-bench"
+  mkdir -p "$vol/ntfsgo-bench"
   : > "$vol/user-file"
   chmod 555 "$vol"
   export NTFSMAC_PERF_SEQ_MIB=1 NTFSMAC_PERF_SMALL_COUNT=5 NTFSMAC_PERF_PURGE_CMD=true
@@ -307,6 +307,6 @@ STUB
   chmod 755 "$vol"
   [ "$status_tp" -eq 0 ]
   [ "$status_par" -eq 0 ]
-  [ -d "$vol/ntfsmac-bench" ]
-  [ -z "$(ls -A "$vol/ntfsmac-bench")" ]
+  [ -d "$vol/ntfsgo-bench" ]
+  [ -z "$(ls -A "$vol/ntfsgo-bench")" ]
 }

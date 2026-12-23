@@ -90,7 +90,7 @@ run_with_progress() {
         kill -0 "$process_pid" 2>/dev/null && kill -KILL "$process_pid" 2>/dev/null || true
       done
       wait "$pid" 2>/dev/null
-      echo "$label: no response after ${timeout_secs}s — backend may be wedged (try 'ntfsmac diagnose')" >&2
+      echo "$label: no response after ${timeout_secs}s — backend may be wedged (try 'ntfsgo diagnose')" >&2
       if [[ -n "$orig_int_trap" ]]; then eval "$orig_int_trap"; else trap - INT; fi
       if [[ -n "$orig_term_trap" ]]; then eval "$orig_term_trap"; else trap - TERM; fi
       return 124

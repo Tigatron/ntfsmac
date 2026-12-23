@@ -22,8 +22,8 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--print-tree-h
 final class HelperListenerDelegate: NSObject, NSXPCListenerDelegate {
     // Hash this helper binary once: callers must embed a byte-identical copy (T12b).
     let callerPolicy = ClientCallerPolicy(
-        expectedIdentifier: "com.khr898.ntfsmac",
-        helperLabel: "com.khr898.ntfsmac.helper",
+        expectedIdentifier: "io.github.tigatron.ntfsgo",
+        helperLabel: "io.github.tigatron.ntfsgo.helper",
         runningHelperDigest: Bundle.main.executableURL.flatMap { sha256OfRegularFile($0.resolvingSymlinksInPath()) }
     )
 
