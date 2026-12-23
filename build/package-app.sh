@@ -2,10 +2,10 @@
 # build/package-app.sh — assembles dist/NTFSGo.app (Phase 3 exit criterion, PLAN.md §4:
 # "ships as an ad-hoc-signed DMG that runs on a fresh M-series machine").
 #
-# Release-builds the gui + helper SPM executables, lays them into a real .app bundle
+# Release-builds the GUI, bridge and helper SPM executables, lays them into a real .app bundle
 # (Contents/MacOS, Contents/Resources, Contents/Library/LaunchServices for the raw
 # SMJobBless helper tool), then ad-hoc signs (`codesign -s -`, L4 — never a real identity)
-# the helper binary, the gui binary, and finally the outer bundle, in that order (inner
+# the helper, the bridge, and finally the outer bundle, in that order (inner
 # code must be signed before the bundle that contains it).
 #
 # Bundles vendor/bin/* + cli/{commands,lib,pf} + install.sh into Contents/Resources/cli-src/
@@ -27,6 +27,7 @@ APP="$OUT_DIR/NTFSGo.app"
 
 GUI_BIN_NAME="ntfsgo-gui"
 HELPER_BIN_NAME="ntfsgo-helper"
+XPC_BIN_NAME="ntfsgo-xpc"
 
 plist_get() {
   /usr/libexec/PlistBuddy -c "Print :$2" "$1"
@@ -94,6 +95,11 @@ main() {
 
   local gui_bin="$RELEASE_DIR/$GUI_BIN_NAME"
   local helper_bin="$RELEASE_DIR/$HELPER_BIN_NAME"
+  local xpc_bin="$RELEASE_DIR/$XPC_BIN_NAME"
+  if [[ ! -x "$xpc_bin" ]]; then
+    echo "package-app: HARD-STOP — $xpc_bin missing (expected swift build -c release output)" >&2
+    exit 1
+  fi
   if [[ ! -f "$gui_bin" ]]; then
     echo "package-app: HARD-STOP — $gui_bin missing (expected swift build -c release output)" >&2
     exit 1
@@ -218,7 +224,7 @@ SWIFT
     # invokes the host Swift toolchain but still packages the injected binaries from RELEASE_DIR.
     echo "package-app: swift build skipped — using injected release binaries"
   fi
-  # Re-read: pass 2 rebuilt both binaries at the same $RELEASE_DIR paths — $helper_bin now
+  # Re-read: pass 2 rebuilt all binaries at the same $RELEASE_DIR paths — $helper_bin now
   # carries the real pinned hash, this is the one that actually gets signed and installed below.
 
   local helper_label
@@ -243,6 +249,10 @@ SWIFT
     echo "package-app: HARD-STOP — failed to include license notices" >&2
     exit 1
   fi
+  if ! cp "$xpc_bin" "$APP/Contents/MacOS/$XPC_BIN_NAME"; then
+    echo "package-app: HARD-STOP — failed to copy $xpc_bin" >&2
+    exit 1
+  fi
   if ! cp "$gui_bin" "$APP/Contents/MacOS/$GUI_BIN_NAME"; then
     echo "package-app: HARD-STOP — failed to copy $gui_bin" >&2
     exit 1
@@ -264,7 +274,7 @@ SWIFT
   # (/Users/<name>/...). Strip them (symbol names stay, so crash backtraces still read), then
   # refuse to ship a binary that still names this checkout or home folder. Signing comes after.
   local shipped leak
-  for shipped in "$APP/Contents/MacOS/$GUI_BIN_NAME" "$APP/Contents/Library/LaunchServices/$helper_label"; do
+  for shipped in "$APP/Contents/MacOS/$GUI_BIN_NAME" "$APP/Contents/MacOS/$XPC_BIN_NAME" "$APP/Contents/Library/LaunchServices/$helper_label"; do
     if ! xcrun strip -S "$shipped"; then
       echo "package-app: HARD-STOP — failed to strip debug info from ${shipped##*/}" >&2
       exit 1
@@ -291,6 +301,12 @@ SWIFT
   echo "package-app: ad-hoc signing helper binary"
   if ! codesign -s - --force --identifier "$helper_label" -r="designated => identifier \"$helper_label\"" "$APP/Contents/Library/LaunchServices/$helper_label" 2>&1; then
     echo "package-app: HARD-STOP — failed to sign helper binary" >&2
+    exit 1
+  fi
+
+  if ! codesign -s - --force --identifier io.github.tigatron.ntfsgo.xpc \
+      -r='designated => identifier "io.github.tigatron.ntfsgo.xpc"' "$APP/Contents/MacOS/$XPC_BIN_NAME" 2>&1; then
+    echo "package-app: HARD-STOP — failed to sign XPC bridge" >&2
     exit 1
   fi
 

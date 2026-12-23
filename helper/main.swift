@@ -22,17 +22,22 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--print-tree-h
 final class HelperListenerDelegate: NSObject, NSXPCListenerDelegate {
     // Hash this helper binary once: callers must embed a byte-identical copy (T12b).
     let callerPolicy = ClientCallerPolicy(
-        expectedIdentifier: "io.github.tigatron.ntfsgo",
+        allowedIdentifiers: ["io.github.tigatron.ntfsgo", "io.github.tigatron.ntfsgo.xpc"],
+        outerBundleIdentifier: "io.github.tigatron.ntfsgo",
         helperLabel: "io.github.tigatron.ntfsgo.helper",
         runningHelperDigest: Bundle.main.executableURL.flatMap { sha256OfRegularFile($0.resolvingSymlinksInPath()) }
     )
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        guard callerPolicy.accepts(connection: connection) else {
+        guard let app = callerPolicy.verifiedAppBundleURL(for: connection) else {
             return false
         }
         connection.exportedInterface = makeHelperXPCInterface()
-        connection.exportedObject = HelperService(runner: IdleTrackingRunner(base: RealCommandRunner(), tracker: idleTracker))
+        connection.exportedObject = HelperService(
+            runner: IdleTrackingRunner(base: RealCommandRunner(), tracker: idleTracker),
+            callerAppBundleURL: app,
+            verifyCallerBundle: callerPolicy.verifyAppBundle
+        )
         idleTracker.connectionOpened()
         connection.invalidationHandler = { idleTracker.connectionClosed() }
         connection.resume()
@@ -46,6 +51,7 @@ let idleTracker = HelperIdleTracker(idleSeconds: 15) { exit(0) }
 
 // Define (or repair) the per-operation authorization rights before accepting any caller.
 OperationRights.configureAll()
+OpsStateStore().markStaleInFlight()
 
 let delegate = HelperListenerDelegate()
 let listener = NSXPCListener(machServiceName: helperMachServiceName)

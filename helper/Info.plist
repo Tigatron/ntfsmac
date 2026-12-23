@@ -29,6 +29,7 @@
 	<key>SMAuthorizedClients</key>
 	<array>
 		<string>identifier "io.github.tigatron.ntfsgo"</string>
+		<string>identifier "io.github.tigatron.ntfsgo.xpc"</string>
 	</array>
 </dict>
 </plist>

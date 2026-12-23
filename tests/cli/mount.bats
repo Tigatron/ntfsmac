@@ -119,6 +119,61 @@ STUB
   [ "$output" == "$recovery_key" ]
 }
 
+@test "only the single BitLocker backend receives the credential, including while the watchdog runs" {
+  export TRACE_DIR="$STUB_DIR"
+  cat > "$STUB_DIR/anylinuxfs" <<'STUB'
+#!/bin/bash
+[[ "$1" == mount && "${ALFS_PASSPHRASE:-}" == fixture-secret && "$*" != *fixture-secret* ]] || exit 11
+printf 'called\n' >> "$TRACE_DIR/backend"
+printf '%s\n' "$ALFS_PASSPHRASE" >&2
+/bin/sleep 0.4
+exit "${BACKEND_EXIT:-0}"
+STUB
+  cat > "$STUB_DIR/observer" <<'STUB'
+#!/bin/bash
+name=${0##*/}
+printf '%s\n' "$name" >> "$TRACE_DIR/observed"
+if [[ -n "${ALFS_PASSPHRASE+x}" || "${credential:-}${recovery_key:-}$*" == *fixture-secret* ]]; then
+  printf '%s\n' "$name" >> "$TRACE_DIR/leak"
+fi
+case "$name" in
+  sleep) exec /bin/sleep "$@" ;;
+  mount) echo 'mock nfs' ;;
+esac
+STUB
+  chmod +x "$STUB_DIR/anylinuxfs" "$STUB_DIR/observer"
+  for cmd in sleep mount pfctl security-transaction; do
+    ln -s observer "$STUB_DIR/$cmd"
+  done
+  export NTFSMAC_ANYLINUXFS_BIN="$STUB_DIR/anylinuxfs" NTFSMAC_SKIP_MOUNT_VERIFY=0
+  for BACKEND_EXIT in 0 1; do
+    export BACKEND_EXIT
+    : > "$STUB_DIR/backend"
+    run /bin/bash -c '
+      source "$1"
+      load_runtime_alpine_contract() { :; }
+      runtime_alpine_resolve_home() { printf "%s" "$HOME"; }
+      runtime_alpine_prepare_cache() { :; }
+      runtime_alpine_profile_dir() { :; }
+      vm_sizing_apply() { :; }
+      nfs_mount_release_native() { :; }
+      security_reconcile() { :; }
+      security_begin_prepared_mount() { :; }
+      security_prepare_mount_transport() { "$TRACE_DIR/pfctl"; }
+      security_abort_prepared_mount() { "$TRACE_DIR/security-transaction"; }
+      security_apply_for_mount() { "$TRACE_DIR/security-transaction"; }
+      cmd_mount --bitlocker-credential-stdin disk91s1
+    ' _ "$SCRIPT" <<< 'fixture-secret'
+    [ "$status" -eq "$BACKEND_EXIT" ]
+    [[ "$output" != *fixture-secret* ]]
+    [ "$(cat "$STUB_DIR/backend")" = called ]
+    [ ! -e "$STUB_DIR/leak" ]
+  done
+  for cmd in sleep mount pfctl security-transaction; do
+    grep -qx "$cmd" "$STUB_DIR/observed"
+  done
+}
+
 @test "a mount without a credential passes no ALFS_PASSPHRASE" {
   run "$SCRIPT" disk2s1 < /dev/null
   [ "$status" -eq 0 ]

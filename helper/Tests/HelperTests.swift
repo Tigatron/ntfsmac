@@ -13,6 +13,7 @@ final class FakeRunner: PrivilegedCommandRunning {
     private(set) var calls: [Call] = []
     private(set) var timeouts: [TimeInterval?] = []
     var stubbedResult = CommandResult(output: "ok", exitCode: 0)
+    var removalFailure: CommandResult?
     /// Answers the next timed runs in order before falling back to `stubbedResult`.
     var queuedTimedResults: [CommandResult] = []
 
@@ -21,6 +22,7 @@ final class FakeRunner: PrivilegedCommandRunning {
     func run(_ executablePath: String, _ arguments: [String]) -> CommandResult {
         calls.append(Call(executablePath: executablePath, arguments: arguments))
         timeouts.append(nil)
+        if executablePath == "/bin/rm", let removalFailure { return removalFailure }
         return stubbedResult
     }
 
@@ -321,6 +323,114 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 // MARK: - removeDependencies / uninstallHelper (HelperUninstaller's real backing calls)
 
+@Suite struct DependencyRemovalTests {
+    private let fm = FileManager.default
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let runner = FakeRunner()
+    private var home: URL { root.appendingPathComponent("home") }
+    private var shim: URL { root.appendingPathComponent("bin/ntfsgo") }
+    private var backup: URL { root.appendingPathComponent("cli-backups/ntfsgo.1.bak") }
+    private var ops: URL { root.appendingPathComponent("ops") }
+
+    private func remove() throws -> CommandResult {
+        runner.stubbedResult = CommandResult(output: "", exitCode: 0)
+        let manager = CLIShimManager(shimPath: shim.path, backupDir: backup.deletingLastPathComponent().path)
+        let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(),
+                                    runner: runner, ntfsmacPrefix: root.appendingPathComponent("runtime").path,
+                                    stagingRoot: root.appendingPathComponent("staging").path, userHome: home,
+                                    opsStateStore: OpsStateStore(directory: ops.path), cliShimManager: manager)
+        let result = reply { service.removeDependencies(authorization: testAuth(), reply: $0) }
+        #expect(result.error == nil)
+        return try JSONDecoder().decode(CommandResult.self, from: try #require(result.data))
+    }
+
+    @Test func reportsAllFailedRemovalsWithoutPrivateDetails() throws {
+        defer { try? fm.removeItem(at: root) }
+        for dir in ["runtime", "staging", "ops/disk99.json"] {
+            try fm.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
+        }
+        for dir in [appProfileDirectory(home: home), appLogDirectory(home: home)] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("private".utf8).write(to: dir.appendingPathComponent("keep"))
+            try #require(chmod(dir.path, 0o555) == 0)
+        }
+        defer {
+            for dir in [appProfileDirectory(home: home), appLogDirectory(home: home)] { chmod(dir.path, 0o755) }
+        }
+        runner.removalFailure = CommandResult(output: "rm: /Volumes/私人卷 private details", exitCode: 13)
+        let result = try remove()
+        #expect(result.exitCode != 0)
+        #expect(result.output == "failed: ops\nfailed: runtime\nfailed: staging\nfailed: profile\nfailed: logs")
+        #expect(runner.calls.filter { $0.executablePath == "/bin/rm" }.count == 2)
+    }
+
+    @Test func failedShimUnlinkKeepsBackupAndForeignFileIsABenignSkip() throws {
+        let bin = shim.deletingLastPathComponent()
+        defer {
+            chmod(bin.path, 0o755)
+            try? fm.removeItem(at: root)
+        }
+        for dir in [bin, backup.deletingLastPathComponent()] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let script = try #require(renderCLIShim(executablePath: "/App.app/Contents/MacOS/NTFSGo"))
+        let saved = Data("original command".utf8)
+        try saved.write(to: backup)
+        try Data(script.utf8).write(to: shim)
+        try #require(chmod(bin.path, 0o555) == 0)
+        let failed = try remove()
+        #expect(failed.exitCode != 0 && failed.output == "failed: cli-shim")
+        #expect(try Data(contentsOf: shim) == Data(script.utf8))
+        #expect(try Data(contentsOf: backup) == saved)
+        try #require(chmod(bin.path, 0o755) == 0)
+        let modified = Data((script + "echo foreign\n").utf8)
+        try modified.write(to: shim)
+        #expect(try remove().exitCode == 0)
+        #expect(try Data(contentsOf: shim) == modified)
+        #expect(try Data(contentsOf: backup) == saved)
+        try fm.removeItem(at: shim)
+        #expect(try remove().exitCode == 0)
+        #expect(!fm.fileExists(atPath: backup.path))
+    }
+
+    @Test func rejectsEverySymlinkedUserDirectoryComponent() throws {
+        defer { try? fm.removeItem(at: root) }
+        let outside = root.appendingPathComponent("outside")
+        for relative in ["", "Library", "Library/Application Support", "Library/Logs",
+                         "Library/Application Support/ntfsgo", "Library/Logs/ntfsgo"] {
+            let link = relative.isEmpty ? home : home.appendingPathComponent(relative)
+            try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+            try fm.createSymbolicLink(at: link, withDestinationURL: outside)
+            let target = relative.contains("Logs") ? appLogDirectory(home: home) : appProfileDirectory(home: home)
+            try fm.createDirectory(at: target, withIntermediateDirectories: true)
+            let sentinel = target.appendingPathComponent("untouched")
+            try Data("keep".utf8).write(to: sentinel)
+            let result = try remove()
+            #expect(result.exitCode != 0 && result.output.contains(relative.contains("Logs") ? "logs" : "profile"))
+            #expect(try Data(contentsOf: sentinel) == Data("keep".utf8))
+            #expect(try fm.destinationOfSymbolicLink(atPath: link.path) == outside.path)
+            try fm.removeItem(at: link)
+            try fm.removeItem(at: outside)
+        }
+    }
+
+    @Test func removesOnlyUserStateAndNeverFollowsNestedLinks() throws {
+        defer { try? fm.removeItem(at: root) }
+        let outside = root.appendingPathComponent("keep")
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        for dir in [appProfileDirectory(home: home), appLogDirectory(home: home)] {
+            try fm.createDirectory(at: dir.appendingPathComponent("nested"), withIntermediateDirectories: true)
+            try fm.createSymbolicLink(at: dir.appendingPathComponent("nested/link"), withDestinationURL: outside)
+        }
+        #expect(try remove().exitCode == 0)
+        #expect(fm.fileExists(atPath: outside.path))
+        #expect(!fm.fileExists(atPath: appProfileDirectory(home: home).path))
+        #expect(!fm.fileExists(atPath: appLogDirectory(home: home).path))
+        #expect(try remove().exitCode == 0)
+    }
+}
+
 @Test func removeDependenciesRejectsWhileAnNfsMountIsActive() async {
     let runner = FakeRunner()
     runner.stubbedResult = CommandResult(output: "//server on /Volumes/Drive (nfs)", exitCode: 0)
@@ -333,6 +443,15 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     // Only the mount-check call happened — never rm.
     #expect(runner.calls.count == 1)
     #expect(runner.calls[0].executablePath == "/sbin/mount")
+}
+
+@Test func failedMountTableProbeCannotAuthorizeRemoval() {
+    let runner = FakeRunner()
+    runner.stubbedResult = CommandResult(output: "", exitCode: 1)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), runner: runner)
+    let result = reply { service.removeDependencies(authorization: testAuth(), reply: $0) }
+    #expect(result.data == nil && result.error != nil)
+    #expect(runner.calls.map(\.executablePath) == ["/sbin/mount"])
 }
 
 @Test func removeDependenciesRemovesInstallPrefixWhenNotMounted() async {
@@ -436,7 +555,7 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
     #expect(runner.calls[5].arguments == ["bootout", "system/\(helperMachServiceName)"])
 }
 
-// MARK: - resolveNtfsmacPrefix / ntfsmacPrefix injection (fixed prefix vs brew-tap fallback)
+// MARK: - Fixed app runtime and test-only prefix injection
 
 @Test func mountUsesInjectedNtfsmacPrefixOverride() async {
     let runner = FakeRunner()
@@ -694,6 +813,56 @@ private func makeStagingRoot() throws -> String {
     #expect(!helperStagingRoot.hasPrefix("/private/var/folders"))
 }
 
+@Test func stageCLIRejectsHiddenAndVisibleLinksWithoutTouchingTargets() throws {
+    let fm = FileManager.default
+    let (script, hash) = try makeStagedInstallScript()
+    let source = script.deletingLastPathComponent()
+    let root = source.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let staging = try makeStagingRoot()
+    defer {
+        try? fm.removeItem(at: root)
+        try? fm.removeItem(atPath: staging)
+    }
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(),
+                                runner: runner, expectedCLITreeHash: hash, stagingRoot: staging)
+    let outside = root.appendingPathComponent("outside")
+    try Data("unchanged".utf8).write(to: outside)
+    try #require(chmod(outside.path, 0o666) == 0)
+    for name in ["link", ".hidden-link", "nested/.link", "dir-link", "install.sh"] {
+        let link = source.appendingPathComponent(name)
+        if name == "install.sh" { try fm.removeItem(at: script) }
+        try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: link, withDestinationURL: name == "dir-link" ? root : outside)
+        #expect(computeTreeHash(at: source) == nil)
+        let result = reply { service.stageCLI(installScriptPath: script.path, authorization: testAuth(), reply: $0) }
+        #expect(result.data == nil && result.error != nil)
+        #expect(runner.calls.isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: staging).isEmpty)
+        var st = stat()
+        #expect(lstat(outside.path, &st) == 0 && st.st_mode & 0o777 == 0o666 && st.st_uid == geteuid())
+        #expect(try Data(contentsOf: outside) == Data("unchanged".utf8))
+        try fm.removeItem(at: link)
+    }
+}
+
+@Test func stagedTreeRejectsSpecialFilesAndHashesHiddenContent() throws {
+    let root = URL(fileURLWithPath: try makeStagingRoot())
+    defer { try? FileManager.default.removeItem(at: root) }
+    let hidden = root.appendingPathComponent(".file")
+    try Data("first".utf8).write(to: hidden)
+    let original = try #require(computeTreeHash(at: root))
+    try Data("changed".utf8).write(to: hidden)
+    #expect(computeTreeHash(at: root) != original)
+    try #require(chmod(hidden.path, 0o6777) == 0)
+    try setSecureOwnershipRecursively(at: root)
+    var st = stat()
+    #expect(lstat(hidden.path, &st) == 0 && st.st_mode & 0o7777 == 0o755)
+    try #require(mkfifo(root.appendingPathComponent("pipe").path, 0o600) == 0)
+    #expect(throws: (any Error).self) { try setSecureOwnershipRecursively(at: root) }
+    #expect(computeTreeHash(at: root) == nil)
+}
+
 @Test func stageCLIRejectsSymlinkedStagingRoot() async throws {
     let (scriptPath, treeHash) = try makeStagedInstallScript()
     defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
@@ -711,6 +880,27 @@ private func makeStagingRoot() throws -> String {
     #expect(data == nil)
     #expect(error?.contains("is not a secure root-owned directory") == true)
     #expect(runner.calls.isEmpty, "a symlinked staging root must never reach the runner")
+}
+
+@Test func stageCLIRejectsLinkedStagingParentWithoutCreatingRoot() throws {
+    let fm = FileManager.default
+    let (script, hash) = try makeStagedInstallScript()
+    let base = URL(fileURLWithPath: try makeStagingRoot())
+    defer {
+        try? fm.removeItem(at: script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
+        try? fm.removeItem(at: base)
+    }
+    let target = base.appendingPathComponent("target")
+    let parent = base.appendingPathComponent("linked-parent")
+    try fm.createDirectory(at: target, withIntermediateDirectories: false)
+    try fm.createSymbolicLink(at: parent, withDestinationURL: target)
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(),
+                                runner: runner, expectedCLITreeHash: hash, stagingRoot: parent.appendingPathComponent("staging").path)
+    let result = reply { service.stageCLI(installScriptPath: script.path, authorization: testAuth(), reply: $0) }
+    #expect(result.data == nil && result.error?.contains("is not a secure root-owned directory") == true)
+    #expect(runner.calls.isEmpty)
+    #expect(try fm.contentsOfDirectory(atPath: target.path).isEmpty)
 }
 
 @Test func stageCLIRejectsGroupOrWorldWritableStagingRoot() async throws {
@@ -739,6 +929,9 @@ private func makeStagingRoot() throws -> String {
     try FileManager.default.createDirectory(at: stale.appendingPathComponent("cli-src"), withIntermediateDirectories: true)
     let keep = URL(fileURLWithPath: stagingRoot).appendingPathComponent("keep.txt")
     try "keep".write(to: keep, atomically: true, encoding: .utf8)
+    let link = URL(fileURLWithPath: stagingRoot).appendingPathComponent("stage-link")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: keep)
+    try FileManager.default.createSymbolicLink(at: stale.appendingPathComponent("nested-link"), withDestinationURL: keep)
 
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot, legacyStagedPrefix: "/nonexistent-legacy-prefix")
@@ -801,6 +994,15 @@ private func makeStagingRoot() throws -> String {
     defer { try? FileManager.default.removeItem(at: scriptPathB.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
 
     #expect(hashA == hashB, "identical content in differently-named dirs must hash identically")
+}
+
+@Test func computeTreeHashMatchesManifestAcrossChunkBoundaries() throws {
+    let root = URL(fileURLWithPath: try makeStagingRoot())
+    defer { try? FileManager.default.removeItem(at: root) }
+    try Data(repeating: 0x78, count: (1 << 20) + 7).write(to: root.appendingPathComponent("payload"))
+    try Data().write(to: root.appendingPathComponent("empty"))
+    // SHA256("empty" + SHA256("") + "payload" + SHA256(1 MiB + 7 copies of ASCII x)).
+    #expect(computeTreeHash(at: root) == "a173cd5484de4cea206a0d7950d0983c241d6bbbd5e777fb2712cddb908af556")
 }
 
 @Test func computeTreeHashChangesWhenFileContentChanges() throws {
@@ -1148,6 +1350,9 @@ private func reply(_ body: (@escaping (Data?, String?) -> Void) -> Void) -> (dat
 /// Calls every mutating method once with `auth` (valid inputs) and returns each error string.
 private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [String: String?] {
     var errors: [String: String?] = [:]
+    errors["installCLIShim"] = reply { service.installCLIShim(forceBackup: true, authorization: auth, reply: $0) }.error
+    errors["uninstallCLIShim"] = reply { service.uninstallCLIShim(restoreBackup: true, authorization: auth, reply: $0) }.error
+    errors["exitHelper"] = reply { service.exitHelper(authorization: auth, reply: $0) }.error
     errors["mount"] = reply { service.mount(device: "disk2s1", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: auth, reply: $0) }.error
     errors["unmount"] = reply { service.unmount(target: "disk2s1", authorization: auth, reply: $0) }.error
     errors["unmountAll"] = reply { service.unmountAll(targets: ["disk2s1"], authorization: auth, reply: $0) }.error
@@ -1164,7 +1369,7 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
         let rightsRemoved = Flag()
         let service = HelperService(authorizer: RejectAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: { rightsRemoved.set() }, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
         let errors = callEveryMutatingMethod(service, auth: auth)
-        #expect(errors.count == 7)
+        #expect(errors.count == 10)
         for (method, error) in errors {
             #expect(error?.hasPrefix("rejected: not authorized for") == true, "\(method) was not rejected")
         }
@@ -1263,10 +1468,37 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
     #expect(decoded.exitCode == 0)
 }
 
+@Test func unmountAllReportsUnprovenCleanupAndPreservesOutputAndFirstFailure() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let cases: [(String, Int32, Int32, Int32)] = [
+        ("security_reconcile=unknown", 0, 0, 1), ("security_overall=notEnforced", 0, 0, 1),
+        ("timed out", 124, 0, 124), ("failed", 7, 0, 7), ("timed out", 124, 9, 9),
+        ("security_reconcile=clean", 0, 0, 0),
+    ]
+    for (message, cleanupCode, firstCode, expected) in cases {
+        let runner = FakeRunner()
+        runner.queuedTimedResults = [.init(output: "first device", exitCode: firstCode),
+                                     .init(output: "second device", exitCode: 0),
+                                     .init(output: message, exitCode: cleanupCode)]
+        let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(),
+                                    runner: runner, opsStateStore: OpsStateStore(directory: root.path))
+        let result = reply {
+            service.unmountAllWithContext(targets: ["disk91", "disk92"], source: "cli", opID: "batch", callerPID: 5,
+                                          authorization: testAuth(), reply: $0)
+        }
+        let command = try JSONDecoder().decode(CommandResult.self, from: try #require(result.data))
+        #expect(command.output == "first device\nsecond device\n\(message)")
+        #expect(command.exitCode == expected)
+        #expect(runner.queuedTimedResults.isEmpty)
+    }
+}
+
 @Test func everyRightDemandsAFreshAdminApproval() {
     #expect(PrivilegedOperation.allCases.map(\.rightName) == [
         "io.github.tigatron.ntfsgo.mount", "io.github.tigatron.ntfsgo.unmount", "io.github.tigatron.ntfsgo.install",
         "io.github.tigatron.ntfsgo.remove", "io.github.tigatron.ntfsgo.uninstall", "io.github.tigatron.ntfsgo.teardown",
+        "io.github.tigatron.ntfsgo.clishim",
     ])
     #expect(OperationRights.matchesRule(PrivilegedOperation.ruleDefinition))
     // A pre-created right with any weaker field must not be trusted.
@@ -1308,6 +1540,7 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
 // MARK: - T12b: XPC caller bound to this build's embedded helper
 
 struct FakeCodeInspector: ClientCodeInspecting {
+    func validateBundle(_ app: URL, identifier: String) -> Bool { info?.signatureValid == true }
     let info: ClientCodeInfo?
     func inspect(auditToken: audit_token_t, expectedIdentifier: String) -> ClientCodeInfo? { info }
 }

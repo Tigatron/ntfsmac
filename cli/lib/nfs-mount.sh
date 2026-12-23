@@ -75,6 +75,13 @@ nfs_mount_release_native() {
   return 1
 }
 
+# run_with_progress launches this function in its background child. Replace that child in
+# place so the watchdog and its sleep/pgrep commands never inherit the mount-local key.
+# Suppress raw backend diagnostics on this path in case a failure echoes the credential.
+_run_bitlocker_backend() {
+  ALFS_PASSPHRASE="$credential" exec "$ANYLINUXFS_BIN" "$@" >/dev/null 2>&1
+}
+
 # run_anylinuxfs_mount <device> <fs_driver> [mount_point] [read_only] [ignore_perms] [credential]
 # <device> must already be validate_device()-checked by the caller — this function does
 # not re-validate. Only this function ever prepends "/dev/" (L6: raw /dev/-prefixed
@@ -89,9 +96,9 @@ nfs_mount_release_native() {
 # is deliberately no anylinuxfs/ntfs-3g flag to *request* read-only (confirmed: no `force`
 # or mode field exists on `MountCmd` in cli.rs) — this is the only real lever available.
 #
-# <credential> (BitLocker password or recovery key): exported as ALFS_PASSPHRASE to the
-# anylinuxfs process only (its documented channel, cli.rs), which hands it to the guest's
-# cryptsetup. Empty means none is set, so anylinuxfs's own prompt logic is unchanged.
+# A nonempty BitLocker credential is scoped to a single anylinuxfs invocation via
+# ALFS_PASSPHRASE (cli.rs). The backend forwards it to the guest for unlocking.
+# Without a credential the backend's own prompt logic is unchanged.
 #
 # <ignore_perms> (any non-empty value): passes --ignore-permissions to anylinuxfs. ext is a
 # real Unix filesystem with its own ownership bits, so unlike NTFS (which anylinuxfs remaps
@@ -149,18 +156,23 @@ run_anylinuxfs_mount() {
 
   # Bounded + heartbeated (NTFSMAC_MOUNT_TIMEOUT, default 240s — generous: first-run download +
   # VM boot legitimately takes 1-2 min per the notice above, this just bounds a truly wedged
-  # guest instead of hanging forever with zero feedback). outfile "-": anylinuxfs's own live
-  # "macOS: .../Linux: ..." progress lines stay visible in real time, never buffered.
+  # guest instead of hanging forever with zero feedback). With outfile "-", ordinary mounts
+  # stream progress live. For credentialed mounts, _run_bitlocker_backend deliberately discards
+  # both stdout and stderr so the backend cannot echo a credential into output or logs.
   # Start the bounded backend as a background job so the transaction layer can observe the new
   # vmnet /30 and repair an exact VPN-captured guest route before anylinuxfs performs its own
-  # NFS readiness check. The job still runs through the same watchdog and preserves live output.
+  # NFS readiness check. The same watchdog covers both modes.
   local security_prepare_available="0" mount_job mount_result="0"
   if declare -F security_begin_prepared_mount >/dev/null 2>&1 \
     && declare -F security_prepare_mount_transport >/dev/null 2>&1; then
     security_begin_prepared_mount "$device" || true
     security_prepare_available="1"
   fi
-  local attempt=0 max_attempts=3
+  local attempt=0 max_attempts=3 backend="$ANYLINUXFS_BIN"
+  if [[ -n "$credential" ]]; then
+    backend=_run_bitlocker_backend
+    max_attempts=1
+  fi
   while (( attempt < max_attempts )); do
     attempt=$((attempt + 1))
     mount_result="0"
@@ -171,13 +183,8 @@ run_anylinuxfs_mount() {
       sleep 0.5
     done
 
-    if [[ -n "$credential" ]]; then
-      HOME="$runtime_home" ALFS_PASSPHRASE="$credential" run_with_progress \
-        "${NTFSMAC_MOUNT_TIMEOUT:-240}" 15 "mount" - "$ANYLINUXFS_BIN" "${args[@]}" &
-    else
-      HOME="$runtime_home" run_with_progress "${NTFSMAC_MOUNT_TIMEOUT:-240}" 15 "mount" - \
-        "$ANYLINUXFS_BIN" "${args[@]}" &
-    fi
+    HOME="$runtime_home" run_with_progress "${NTFSMAC_MOUNT_TIMEOUT:-240}" 15 "mount" - \
+      "$backend" "${args[@]}" &
     mount_job=$!
     if [[ "$security_prepare_available" == "1" ]]; then
       security_prepare_mount_transport "$device" "$mount_job" || true

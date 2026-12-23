@@ -1,0 +1,9 @@
+{
+  "ok": false,
+  "data": {},
+  "error": {
+    "code": "ERR_SHIM_TARGET",
+    "message": "Could not update the command-line tool.",
+    "retryable": false
+  }
+}

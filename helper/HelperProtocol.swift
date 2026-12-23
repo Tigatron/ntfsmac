@@ -19,7 +19,7 @@ private let precompiledDeviceRegex: NSRegularExpression = {
 
 public func validateDevice(_ device: String) -> Bool {
     let range = NSRange(location: 0, length: device.utf16.count)
-    return precompiledDeviceRegex.firstMatch(in: device, options: [], range: range) != nil
+    return precompiledDeviceRegex.firstMatch(in: device, options: [], range: range)?.range == range
 }
 
 /// Shared `/Volumes/`-rooted path shape check: non-traversal, and — security review finding
@@ -32,7 +32,8 @@ public func validateDevice(_ device: String) -> Bool {
 /// doesn't have the same unescaped-splice shape as mount's. Shared here so the two validators
 /// can't drift apart again.
 private func isValidVolumesPath(_ path: String) -> Bool {
-    guard path.hasPrefix("/Volumes/"), !path.contains("..") else { return false }
+    guard path.hasPrefix("/Volumes/"), !path.contains(".."),
+          path.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return false }
     let forbidden = CharacterSet(charactersIn: "\"'`$\\;\n\r&|<>(){}*?~")
     return path.rangeOfCharacter(from: forbidden) == nil
 }
@@ -57,7 +58,8 @@ public func isValidMountPoint(_ path: String) -> Bool {
 /// path suffix match already can't be satisfied by a traversal, but reject defense-in-depth
 /// rather than rely solely on the suffix check.
 public func isValidStageCLIPath(_ path: String) -> Bool {
-    path.hasPrefix("/") && !path.contains("..") && path.hasSuffix("/Contents/Resources/cli-src/install.sh")
+    path.hasPrefix("/") && !path.contains("..") && !path.utf8.contains(0)
+        && path.hasSuffix("/Contents/Resources/cli-src/install.sh")
 }
 
 /// Deterministic content hash over every regular file under `directory` — sorted relative
@@ -72,42 +74,44 @@ public func isValidStageCLIPath(_ path: String) -> Bool {
 /// `build/package-app.sh` before the shipped build, verified reproducible via a throwaway first
 /// build pass using this exact function) — something only the trusted build pipeline can set,
 /// not a caller of the XPC API, not even one that fully spoofs `ClientCallerPolicy`.
-/// `stageCLI` recomputes this over the caller-supplied path's containing directory and refuses
-/// to execute anything that doesn't match bit-for-bit.
+/// `stageCLI` recomputes this over the hardened staging copy, including hidden files, and
+/// runs its installer only after the digest matches.
 public func computeTreeHash(at directory: URL) -> String? {
-    guard let enumerator = FileManager.default.enumerator(
-        at: directory.standardizedFileURL,
-        includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
-        options: [.skipsHiddenFiles]
-    ) else { return nil }
-
-    let prefix = directory.standardizedFileURL.path
+    let root = physicalSystemPath(directory.path)
     var relativePaths: [String] = []
-    for case let fileURL as URL in enumerator {
-        guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else {
-            return nil
+    func collect(_ prefix: String) throws {
+        let fd = open(root + "/" + prefix, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard fd >= 0 else { throw fileError() }
+        defer { close(fd) }
+        for name in try directoryEntries(fd) {
+            guard let st = try fileInfo(fd, name) else { throw POSIXError(.ENOENT) }
+            switch st.st_mode & S_IFMT {
+            case S_IFREG: relativePaths.append(prefix + name)
+            case S_IFDIR: try collect(prefix + name + "/")
+            default: throw POSIXError(.EINVAL)
+            }
         }
-        // Security review finding (2026-07-13, CRITICAL): the previous `isRegularFile`-only
-        // filter silently excluded symlinks from the hash — their presence/target contributed
-        // nothing to `actualHash`, so a symlink planted anywhere under `directory` (dereferenced
-        // by `install.sh` or anything it sources) bypassed the tamper check entirely. Fail
-        // closed instead: a build-generated `cli-src/` tree should never legitimately contain a
-        // symlink, so any symlink here — file or directory — rejects the whole hash rather than
-        // being silently skipped.
-        if values.isSymbolicLink == true { return nil }
-        guard values.isRegularFile == true else { continue }
-        let path = fileURL.standardizedFileURL.path
-        guard path.hasPrefix(prefix + "/") else { continue }
-        relativePaths.append(String(path.dropFirst(prefix.count + 1)))
     }
+    do { try collect("") } catch { return nil }
     guard !relativePaths.isEmpty else { return nil }
     relativePaths.sort()
 
     var combined = SHA256()
     for relativePath in relativePaths {
-        guard let data = FileManager.default.contents(atPath: directory.appendingPathComponent(relativePath).path) else { return nil }
+        // Guest archives can be large. Hash bounded chunks and reject short reads.
+        guard let digest = try? withRegularFile(AT_FDCWD, root + "/" + relativePath, limit: Int.max, { file, size in
+            var hash = SHA256()
+            var remaining = size
+            while let chunk = try file.read(upToCount: 1 << 20), !chunk.isEmpty {
+                guard chunk.count <= remaining else { throw POSIXError(.EIO) }
+                remaining -= chunk.count
+                hash.update(data: chunk)
+            }
+            guard remaining == 0 else { throw POSIXError(.EIO) }
+            return Data(hash.finalize())
+        }) else { return nil }
         combined.update(data: Data(relativePath.utf8))
-        combined.update(data: Data(SHA256.hash(data: data)))
+        combined.update(data: digest)
     }
     return combined.finalize().map { String(format: "%02x", $0) }.joined()
 }
@@ -141,7 +145,7 @@ public let ntfsmacCandidatePrefixes = [installPrefix]
 
 /// Privileged helper resolution: always returns `installPrefix` (the app's runtime tree).
 /// Dropping Homebrew prefixes prevents local privilege escalation via user-writable directories.
-public func resolveNtfsmacPrefix(fileManager: FileManager = .default) -> String {
+public func resolveNtfsmacPrefix() -> String {
     installPrefix
 }
 
@@ -163,7 +167,7 @@ public func exportAppProductDirectories(home: URL) {
     setenv("NTFSMAC_LOG_DIR", appLogDirectory(home: home).path, 1)
 }
 
-public func resolveAnylinuxfsPath(fileManager: FileManager = .default) -> String {
+public func resolveAnylinuxfsPath() -> String {
     "\(installPrefix)/bin/anylinuxfs"
 }
 
@@ -242,19 +246,29 @@ func refusedExecutionMessage(for executablePath: String) -> String {
     return "helper: refused execution of \(executablePath): \(offending) is not root-owned or is group/world-writable"
 }
 
-/// Recursively sets root:wheel ownership and strips group/other write permissions on a directory tree.
-public func setSecureOwnershipRecursively(at directory: URL) {
-    _ = chown(directory.path, 0, 0)
-    _ = chmod(directory.path, 0o755)
-    guard let enumerator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey]) else { return }
-    for case let fileURL as URL in enumerator {
-        _ = chown(fileURL.path, 0, 0)
-        var st = stat()
-        if lstat(fileURL.path, &st) == 0 {
-            let mode = (st.st_mode & ~0o022)
-            _ = chmod(fileURL.path, mode_t(mode))
+/// The copy can contain untrusted links, special files and hidden entries. Bind each change
+/// to the inspected inode, including when tests run without root privileges.
+func setSecureOwnershipRecursively(at directory: URL) throws {
+    func harden(_ path: String, root: Bool) throws {
+        var expected = stat()
+        guard lstat(path, &expected) == 0 else { throw fileError() }
+        let isDirectory = expected.st_mode & S_IFMT == S_IFDIR
+        guard isDirectory || (!root && expected.st_mode & S_IFMT == S_IFREG && expected.st_nlink == 1) else {
+            throw POSIXError(.EINVAL)
+        }
+        let fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard fd >= 0 else { throw fileError() }
+        defer { close(fd) }
+        var actual = stat()
+        guard fstat(fd, &actual) == 0, actual.st_dev == expected.st_dev, actual.st_ino == expected.st_ino,
+              actual.st_mode & S_IFMT == expected.st_mode & S_IFMT else { throw POSIXError(.ESTALE) }
+        let mode: mode_t = isDirectory ? 0o755 : actual.st_mode & 0o755
+        guard geteuid() != 0 || fchown(fd, 0, 0) == 0, fchmod(fd, mode) == 0 else { throw fileError() }
+        if isDirectory {
+            for child in try directoryEntries(fd) { try harden(path + "/" + child, root: false) }
         }
     }
+    try harden(physicalSystemPath(directory.path), root: true)
 }
 
 public let helperMachServiceName = "io.github.tigatron.ntfsgo.helper"
@@ -287,16 +301,9 @@ public struct CommandResult: Codable, Sendable {
     }
 }
 
-/// Mutating XPC surface. Mount/unmount call the CLI's per-session security transaction inside the
-/// already-root helper; there is deliberately no raw "load these PF rules" method anymore. That
-/// older split API could load an unevaluated anchor with no lifecycle ownership or measured state.
-/// `listDrives`/`status`/`diagnose` are deliberately absent:
-/// each is read-only and explicitly Don't-listed as privileged in their own units
-/// (`3-drive-detect`, `3-status-speed`, `3-diagnose-ui` all call the CLI directly, unprivileged).
-/// Every mutating method takes `authorization`: the external form of an Authorization Services
-/// authorization holding that operation's right (`OperationAuthorization.swift`). It is checked,
-/// and spent, before any input is acted on. Read-only methods (`version`, `listDrives`,
-/// `securityStatus`, `checkFDA`) and `exitHelper` (self-exit only, refused while mounted) take none.
+/// Each privileged mutation spends a grant for its operation. Version, drive listing,
+/// security status and FDA checks need no grant. GUI self-exit only checks for active mounts.
+/// The bridge uses the authorized teardown selector for exit.
 @objc public protocol HelperXPCProtocol {
     /// `device` is re-validated against `deviceNamePattern` inside the helper before any shell
     /// call — never trusts the caller (§3). `driver`'s raw value must match `FsDriver`.
@@ -306,6 +313,12 @@ public struct CommandResult: Codable, Sendable {
     /// field on `MountCmd` in the vendored `cli.rs`; ntfs-3g's own dirty-journal check is the
     /// only thing that can *also* force read-only, independent of this flag).
     func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+    func mountWithContext(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+    func unmountWithContext(target: String, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+    func unmountAllWithContext(targets: [String], source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+    func installCLIShim(forceBackup: Bool, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+    func uninstallCLIShim(restoreBackup: Bool, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+    func exitHelper(authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// `target` is re-validated against `isValidUnmountTarget` inside the helper.
     func unmount(target: String, authorization: Data, reply: @escaping (Data?, String?) -> Void)
@@ -321,7 +334,8 @@ public struct CommandResult: Codable, Sendable {
 
     /// Removes `installPrefix` (the app's runtime tree) plus the real invoking user's
     /// `~/Library/Application Support/ntfsgo` (guest + settings) and
-    /// `~/Library/Logs/ntfsgo`. The shell CLI binaries stay in place, as does the helper (see
+    /// `~/Library/Logs/ntfsgo`, public progress, the managed shim and its backups.
+    /// Foreign commands stay in place, as does the helper (see
     /// `uninstallHelper`). Rejects while any NFS mount is active, same safety check
     /// `uninstall.sh` makes.
     func removeDependencies(authorization: Data, reply: @escaping (Data?, String?) -> Void)
@@ -351,22 +365,13 @@ public struct CommandResult: Codable, Sendable {
     /// entirely, doesn't answer at all) — both read as stale to the caller.
     func version(reply: @escaping (String?) -> Void)
 
-    /// Runs `anylinuxfs list --microsoft` and `anylinuxfs list --linux` as root to enumerate all
-    /// mountable NTFS, BitLocker, and ext partitions. Because the helper runs as root, unpartitioned
-    /// whole-disk devices (e.g. BitLocker To Go USB drives on disk4) can be read with libblkid
-    /// without the permission errors an unprivileged GUI process hits.
+    /// Prepares the shared user guest and runs the Microsoft and Linux probes through list-for-app.sh.
     func listDrives(reply: @escaping (Data?, String?) -> Void)
 
-    /// Self-termination path for GUI Quit. The GUI's Quit flow first calls `unmount`/`teardown`
-    /// for cleanup, then this so the privileged launchd on-demand helper doesn't linger as root
-    /// after the app closes (Activity Monitor can't kill it without sudo — it must exit itself
-    /// via XPC). Replies before `exit(0)`, same reason `uninstallHelper` does: a reply queued
-    /// after self-termination never reaches the client, and the GUI's `await` would hang.
-    /// Distinct from `uninstallHelper` (which un-blesses + bootouts the launchd job for removal);
-    /// this leaves registration intact so the next app launch re-uses the same blessed helper.
+    /// GUI self-exit keeps the launchd registration and refuses while an NFS mount is active.
     func exitHelper(reply: @escaping (Data?, String?) -> Void)
 
-    /// Tests Full Disk Access (FDA) by attempting to open raw disk device /dev/rdisk0 read-only.
+    /// Checks whether the helper can open the TCC database for reading.
     func checkFDA(reply: @escaping (Bool) -> Void)
 
     /// Read-only: runs `libexec/ntfsmac/lib/security-status.sh <device>`, which re-verifies the
@@ -393,6 +398,11 @@ public func makeHelperXPCInterface() -> NSXPCInterface {
         argumentIndex: 0,
         ofReply: false
     )
+    interface.setClasses(
+        NSSet(array: [NSArray.self, NSString.self]) as! Set<AnyHashable>,
+        for: #selector(HelperXPCProtocol.unmountAllWithContext(targets:source:opID:callerPID:authorization:reply:)),
+        argumentIndex: 0, ofReply: false
+    )
     return interface
 }
 
@@ -417,7 +427,7 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
     public init() {}
 
     private func configureEnvironment(for process: Process) {
-        var env = ProcessInfo.processInfo.environment
+        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("ALFS_PASSPHRASE") }
         if let connection = NSXPCConnection.current() {
             let uid = connection.effectiveUserIdentifier
             let gid = connection.effectiveGroupIdentifier
@@ -436,14 +446,23 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
             }
         }
         if let home = env["HOME"] {
-            let prefFile = URL(fileURLWithPath: home).appendingPathComponent("Library/Preferences/io.github.tigatron.ntfsgo.plist")
-            if let dict = NSDictionary(contentsOf: prefFile),
-               let preserve = dict["io.github.tigatron.ntfsgo.settings.preservePrivateRelay"] as? Bool,
-               preserve {
-                env["NTFSMAC_PRESERVE_PRIVATE_RELAY"] = "1"
-            }
+            env["NTFSMAC_PRESERVE_PRIVATE_RELAY"] = Self.preservePrivateRelay(home: URL(fileURLWithPath: home)) ? "1" : nil
         }
         process.environment = env
+    }
+
+    static func preservePrivateRelay(home: URL) -> Bool {
+        struct Settings: Decodable { let preserve_private_relay: Bool? }
+        let config = appProfileDirectory(home: home).appendingPathComponent("config.json")
+        if let bytes = try? readRegularFile(AT_FDCWD, config.path),
+           let settings = try? JSONDecoder().decode(Settings.self, from: bytes) {
+            return settings.preserve_private_relay ?? false
+        }
+        let prefs = home.appendingPathComponent("Library/Preferences/io.github.tigatron.ntfsgo.plist")
+        guard let bytes = try? readRegularFile(AT_FDCWD, prefs.path),
+              let dict = try? PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any]
+        else { return false }
+        return dict["io.github.tigatron.ntfsgo.settings.preservePrivateRelay"] as? Bool == true
     }
 
     private func createSecureOutputFile() -> (url: URL, handle: FileHandle)? {
@@ -600,7 +619,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     /// session anchor or delete the CLI while a privileged operation is starting.
     private static let mutationLock = NSLock()
     private let runner: PrivilegedCommandRunning
-    private let resolvePrefix: @Sendable () -> String
+    private let runtimePrefix: String
     private let expectedCLITreeHash: String
     private let exitSink: @Sendable () -> Void
     private let fdaCheck: (@Sendable () -> Bool)?
@@ -610,25 +629,14 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     private let authorizer: AuthorizationVerifying
     private let replayGuard: AuthorizationReplayGuard
     private let rightsRemover: @Sendable () -> Void
+    private let callerAppBundleURL: URL?
+    private let verifyCallerBundle: @Sendable (URL) -> Bool
+    private let userHome: URL?
+    private let opsStateStore: OpsStateStore
+    private let cliShimManager: CLIShimManager
 
-    /// `ntfsmacPrefix`, when passed (tests only), pins the CLI location instead of resolving it
-    /// live. Production always passes `nil` so every privileged call below re-runs
-    /// `resolveNtfsmacPrefix()` fresh rather than freezing a snapshot at `HelperService.init`.
-    /// That distinction matters because `main.swift` creates one `HelperService` per XPC
-    /// connection, and the GUI opens several independent connections at launch
-    /// (`MountController`, `RemountController`, `CLIAutoStager`, `HelperInstaller`,
-    /// `HelperUninstaller` each default-construct their own `HelperClient()`) — often before
-    /// first-run CLI staging (`stageCLI`) has finished writing the binary, or before a later
-    /// brew relink/reinstall changes which candidate prefix is live. A snapshot taken at that
-    /// early moment stayed wrong for the connection's entire lifetime with no way to recover
-    /// short of relaunching the GUI. Re-resolving is two cheap `isExecutableFile` stats — worth
-    /// paying on every call to never go stale. `expectedCLITreeHash` defaults to the
-    /// build-time-generated manifest so production always checks against what actually shipped
-    /// with this binary; tests inject their own known-good hash instead of depending on a real
-    /// build having run. `stagingRoot` is injectable for tests only (never read from the
-    /// environment); production always uses `helperStagingRoot`.
-    /// `authorizer`/`replayGuard`/`rightsRemover` default to the real Authorization Services
-    /// pieces; tests inject fakes (and a private replay guard per service).
+    /// Production uses a fixed runtime, the compiled manifest and the current XPC peer's home.
+    /// Tests can isolate these paths and inject an authorizer and a bundle verifier.
     public init(
         authorizer: AuthorizationVerifying = SystemAuthorizationVerifier(),
         replayGuard: AuthorizationReplayGuard = .shared,
@@ -640,14 +648,17 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         fdaCheck: (@Sendable () -> Bool)? = nil,
         stagingRoot: String = helperStagingRoot,
         legacyStagedPrefix: String = legacyHelperStagedPrefix,
-        retiredRuntimePaths: [String] = retiredRuntimeStatePaths
+        retiredRuntimePaths: [String] = retiredRuntimeStatePaths,
+        callerAppBundleURL: URL? = nil,
+        verifyCallerBundle: @escaping @Sendable (URL) -> Bool = { _ in false },
+        userHome: URL? = nil,
+        opsStateStore: OpsStateStore = OpsStateStore(),
+        cliShimManager: CLIShimManager = CLIShimManager()
     ) {
         self.runner = runner
-        if let ntfsmacPrefix {
-            self.resolvePrefix = { ntfsmacPrefix }
-        } else {
-            self.resolvePrefix = { resolveNtfsmacPrefix() }
-        }
+        self.runtimePrefix = ntfsmacPrefix ?? installPrefix
+        self.verifyCallerBundle = verifyCallerBundle
+        self.userHome = userHome
         self.expectedCLITreeHash = expectedCLITreeHash
         self.exitSink = exitSink
         self.fdaCheck = fdaCheck
@@ -657,6 +668,9 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         self.authorizer = authorizer
         self.replayGuard = replayGuard
         self.rightsRemover = rightsRemover
+        self.callerAppBundleURL = callerAppBundleURL
+        self.opsStateStore = opsStateStore
+        self.cliShimManager = cliShimManager
     }
 
     /// Spends `authorization` for `operation`; on failure replies with a rejection. Runs before any
@@ -680,7 +694,17 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     }
 
     public func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        mountWithContext(device: device, driver: driver, mountPoint: mountPoint, readOnly: readOnly,
+                         recoveryKey: recoveryKey, source: "gui", opID: UUID().uuidString,
+                           callerPID: NSXPCConnection.current()?.processIdentifier ?? -1, authorization: authorization, reply: reply)
+    }
+
+    public func mountWithContext(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
         guard authorize(.mount, authorization, reply: reply) else { return }
+        guard let origin = OpsSource(rawValue: source), OpsStateRecord.validID(opID) else {
+            reply(nil, "rejected: invalid operation context")
+            return
+        }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         guard validateDevice(device) else {
@@ -695,10 +719,15 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(nil, "rejected: mountPoint \"\(mountPoint)\" is not a valid /Volumes/ path")
             return
         }
-        if let recoveryKey, recoveryKey.isEmpty || recoveryKey.utf8.count > 256 || recoveryKey.contains("\n") || recoveryKey.contains("\r") {
+        if let recoveryKey, recoveryKey.isEmpty || recoveryKey.utf8.count > 256 || recoveryKey.utf8.contains(0)
+            || recoveryKey.contains("\n") || recoveryKey.contains("\r") {
             reply(nil, "rejected: invalid BitLocker password or recovery key")
             return
         }
+        var record = OpsStateRecord(opID: opID, device: device, source: origin, action: .mount,
+                                    mode: readOnly ? "read-only" : "read-write", phase: .probing,
+                                    pid: callerPID < 0 ? nil : callerPID)
+        opsStateStore.publish(record)
         var args = [device]
         if let mountPoint { args.append(mountPoint) }
         if fsDriver == .ext {
@@ -709,7 +738,10 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             args.append(contentsOf: ["--fs-driver", fsDriver.rawValue])
         }
         if readOnly { args.append("--read-only") }
-        let executable = "\(resolvePrefix())/bin/ntfsgo"
+        let executable = "\(runtimePrefix)/bin/ntfsgo"
+        record.phase = .bootingVM
+        record.updatedAt = Date().ISO8601Format()
+        opsStateStore.publish(record)
         let result: CommandResult
         if let recoveryKey {
             args.append("--bitlocker-credential-stdin")
@@ -718,23 +750,56 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             args.append("--credential-required-error")
             result = runner.run(executable, ["mount"] + args)
         }
+        record.finish(result)
+        opsStateStore.publish(record)
         encode(result, reply: reply)
     }
 
     public func unmount(target: String, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        unmountWithContext(target: target, source: "gui", opID: UUID().uuidString,
+                           callerPID: NSXPCConnection.current()?.processIdentifier ?? -1, authorization: authorization, reply: reply)
+    }
+
+    public func unmountWithContext(target: String, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
         guard authorize(.unmount, authorization, reply: reply) else { return }
+        guard let origin = OpsSource(rawValue: source), OpsStateRecord.validID(opID) else {
+            reply(nil, "rejected: invalid operation context")
+            return
+        }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         guard isValidUnmountTarget(target) else {
             reply(nil, "rejected: unmount target \"\(target)\" is neither a valid device nor a /Volumes/ path")
             return
         }
-        let result = runner.run("\(resolvePrefix())/bin/ntfsgo", ["unmount", target], timeout: 30.0)
-        encode(result, reply: reply)
+        encode(runUnmount(target, prefix: runtimePrefix, source: origin, opID: opID, pid: callerPID), reply: reply)
+    }
+
+    private func runUnmount(_ target: String, prefix: String, source: OpsSource, opID: String, pid: Int32) -> CommandResult {
+        let record = unmountDevice(target).map {
+            OpsStateRecord(opID: opID, device: $0, source: source, action: .unmount, mode: "",
+                           phase: .unmounting, pid: pid < 0 ? nil : pid)
+        }
+        if let record { opsStateStore.publish(record) }
+        let result = runner.run("\(prefix)/bin/ntfsgo", ["unmount", target], timeout: 30.0)
+        if var finished = record {
+            finished.finish(result)
+            opsStateStore.publish(finished)
+        }
+        return result
     }
 
     public func unmountAll(targets: [String], authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        unmountAllWithContext(targets: targets, source: "gui", opID: UUID().uuidString,
+                           callerPID: NSXPCConnection.current()?.processIdentifier ?? -1, authorization: authorization, reply: reply)
+    }
+
+    public func unmountAllWithContext(targets: [String], source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
         guard authorize(.unmount, authorization, reply: reply) else { return }
+        guard let origin = OpsSource(rawValue: source), OpsStateRecord.validID(opID) else {
+            reply(nil, "rejected: invalid operation context")
+            return
+        }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         guard !targets.isEmpty, targets.count <= maxUnmountAllTargets else {
@@ -745,18 +810,24 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(nil, "rejected: unmount target \"\(bad)\" is neither a valid device nor a /Volumes/ path")
             return
         }
-        let prefix = resolvePrefix()
+        let prefix = runtimePrefix
         var outputs: [String] = []
         var firstFailure: Int32 = 0
         for target in targets {
-            let result = runner.run("\(prefix)/bin/ntfsgo", ["unmount", target], timeout: 30.0)
+            let result = runUnmount(target, prefix: prefix, source: origin, opID: opID, pid: callerPID)
             if !result.output.isEmpty { outputs.append(result.output) }
             if result.exitCode != 0 && firstFailure == 0 { firstFailure = result.exitCode }
         }
         // Same reconcile the GUI's Quit used to request separately; covered by this one approval.
         let reconcile = runner.run("\(prefix)/libexec/ntfsmac/lib/pf-teardown.sh", [], timeout: 30.0)
         if !reconcile.output.isEmpty { outputs.append(reconcile.output) }
+        if firstFailure == 0 { firstFailure = Self.cleanupExitCode(reconcile) }
         encode(CommandResult(output: outputs.joined(separator: "\n"), exitCode: firstFailure), reply: reply)
+    }
+
+    private static func cleanupExitCode(_ reconcile: CommandResult) -> Int32 {
+        if reconcile.exitCode != 0 { return reconcile.exitCode }
+        return reconcile.output.contains("=unknown") || reconcile.output.contains("=notEnforced") ? 1 : 0
     }
 
     public func teardown(sessionID: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
@@ -769,8 +840,36 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         }
         var args: [String] = []
         if let sessionID { args.append(sessionID) }
-        let result = runner.run("\(resolvePrefix())/libexec/ntfsmac/lib/pf-teardown.sh", args, timeout: 30.0)
+        let result = runner.run("\(runtimePrefix)/libexec/ntfsmac/lib/pf-teardown.sh", args, timeout: 30.0)
         encode(result, reply: reply)
+    }
+
+    public func installCLIShim(forceBackup: Bool, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.cliShim, authorization, reply: reply) else { return }
+        Self.mutationLock.lock()
+        defer { Self.mutationLock.unlock() }
+        guard let app = callerAppBundleURL, let target = CLIShimManager.executable(in: app),
+              verifyCallerBundle(app) else {
+            replyShim(CLIShimResult(errorCode: "ERR_SHIM_TARGET"), reply: reply)
+            return
+        }
+        replyShim(cliShimManager.install(appBundleURL: app, forceBackup: forceBackup, verifiedExecutable: target),
+                  reply: reply)
+    }
+
+    public func uninstallCLIShim(restoreBackup: Bool, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.cliShim, authorization, reply: reply) else { return }
+        Self.mutationLock.lock()
+        defer { Self.mutationLock.unlock() }
+        guard let app = callerAppBundleURL, verifyCallerBundle(app) else {
+            replyShim(CLIShimResult(errorCode: "ERR_SHIM_TARGET"), reply: reply)
+            return
+        }
+        replyShim(cliShimManager.uninstall(restoreBackup: restoreBackup), reply: reply)
+    }
+
+    private func replyShim(_ result: CLIShimResult, reply: (Data?, String?) -> Void) {
+        reply(try? JSONEncoder().encode(result), result.ok ? nil : result.errorCode)
     }
 
     public func removeDependencies(authorization: Data, reply: @escaping (Data?, String?) -> Void) {
@@ -782,50 +881,42 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             return
         }
 
-        // Resolved once and reused for the rest of this call — every path below must agree on
-        // the same prefix within one invocation (reporting one path in `removedPaths` while
-        // deleting another would be its own bug), unlike `mount`/`unmount` which only ever touch
-        // the prefix once each.
-        let prefix = resolvePrefix()
-        // Reconcile rather than flushing every record. If another non-XPC CLI mount appears,
-        // active state is preserved and the second mount-table check below aborts removal.
-        let cleanup = runner.run("\(prefix)/libexec/ntfsmac/lib/pf-teardown.sh", [], timeout: 30.0)
-        guard cleanup.exitCode == 0,
-              !cleanup.output.contains("=unknown"),
-              !cleanup.output.contains("=notEnforced")
-        else {
+        let cleanup = runner.run("\(runtimePrefix)/libexec/ntfsmac/lib/pf-teardown.sh", [], timeout: 30.0)
+        guard Self.cleanupExitCode(cleanup) == 0 else {
             reply(nil, "rejected: session security cleanup could not be proven")
             return
         }
-
-        // Re-check immediately before the destructive delete, not just once at the top — a
-        // concurrent `mount(...)` XPC call could land in the gap between the first check and
-        // here (a fresh `HelperService` per connection, no shared lock). Narrows, doesn't
-        // eliminate, the TOCTOU window; this project's own priority ordering ("security and
-        // connection stability outrank speed") calls for the extra check over skipping it.
+        // A mount outside the helper can appear during reconciliation.
         guard noActiveNfsMount() else {
             reply(nil, "rejected: an NFS mount became active — aborting before removing files")
             return
         }
 
-        var removedPaths = [prefix]
-        _ = runner.run("/bin/rm", ["-rf", prefix])
-        // The app's own runtime sits in its io.github.tigatron.ntfsgo folder; rmdir removes it
-        // only if nothing else is in it. Any other prefix's parent is never touched.
-        if prefix == installPrefix {
-            _ = runner.run("/bin/rmdir", [(prefix as NSString).deletingLastPathComponent])
-        }
-        // The helper's setup working folder (stageCLI), only ever ntfsgo's own.
-        _ = runner.run("/bin/rm", ["-rf", stagingRoot])
-        removedPaths.append(stagingRoot)
+        // Keep removing independent items. Return only fixed component names, never rm output.
+        var failures: [String] = []
+        do { try opsStateStore.removeAll() }
+        catch { failures.append("ops") }
+        let shim = cliShimManager.removeManagedIfPresent()
+        if !shim.ok && shim.errorCode != "ERR_SHIM_FOREIGN" { failures.append("cli-shim") }
 
-        if let home = Self.invokingUserHomeDirectory() {
-            let statePaths = Self.appUserStatePaths(home: home)
-            removedPaths.append(contentsOf: statePaths)
-            _ = runner.run("/bin/rm", ["-rf"] + statePaths)
+        for (name, path) in [("runtime", runtimePrefix), ("staging", stagingRoot)] {
+            if runner.run("/bin/rm", ["-rf", path]).exitCode != 0 { failures.append(name) }
+        }
+        if runtimePrefix == installPrefix {
+            // The shared parent may intentionally still hold backups or unrelated files.
+            _ = runner.run("/bin/rmdir", [(installPrefix as NSString).deletingLastPathComponent])
+        }
+        if let home = userHome ?? Self.invokingUserHomeDirectory() {
+            for (name, directory) in [("profile", appProfileDirectory(home: home)), ("logs", appLogDirectory(home: home))] {
+                do { try removeUserStateDirectory(directory, home: home) }
+                catch { failures.append(name) }
+            }
+        } else if NSXPCConnection.current() != nil {
+            failures.append("user-state")
         }
 
-        encode(CommandResult(output: removedPaths.joined(separator: "\n"), exitCode: 0), reply: reply)
+        let output = failures.map { "failed: " + $0 }.joined(separator: "\n")
+        encode(CommandResult(output: output, exitCode: failures.isEmpty ? 0 : 1), reply: reply)
     }
 
     /// Only the per-user guest, settings and logs shared by the ntfsgo app and CLI.
@@ -834,7 +925,8 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     }
 
     private func noActiveNfsMount() -> Bool {
-        runner.run("/sbin/mount", ["-t", "nfs"]).output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let result = runner.run("/sbin/mount", ["-t", "nfs"])
+        return result.exitCode == 0 && result.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     public func stageCLI(installScriptPath: String, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
@@ -845,44 +937,44 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(nil, "rejected: installScriptPath \"\(installScriptPath)\" is not a bundled install.sh")
             return
         }
-        // Resolve symlinks before either check below — a component could be swapped between an
-        // earlier look and this one otherwise (the same TOCTOU class `removeDependencies`'
-        // immediate-recheck-before-delete already guards against elsewhere in this file).
-        let resolvedScriptPath = URL(fileURLWithPath: realPath(installScriptPath))
-        guard FileManager.default.isExecutableFile(atPath: resolvedScriptPath.path) else {
-            reply(nil, "rejected: \(installScriptPath) does not exist or isn't executable")
+        // Never let a linked install.sh select another source tree.
+        let path = physicalSystemPath(installScriptPath)
+        let script = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard script >= 0 else {
+            reply(nil, "rejected: bundled install.sh is missing or unsafe")
             return
         }
-        let cliSrcDir = resolvedScriptPath.deletingLastPathComponent()
+        defer { close(script) }
+        var source = stat()
+        guard fstat(script, &source) == 0, source.st_mode & S_IFMT == S_IFREG, source.st_mode & 0o111 != 0 else {
+            reply(nil, "rejected: bundled install.sh is not executable")
+            return
+        }
+        let cliSrcDir = URL(fileURLWithPath: path).deletingLastPathComponent()
 
         // TOCTOU mitigation: stage cli-src into a secure 0700 root:wheel directory before hashing
         // and executing, preventing unprivileged users from swapping files mid-flight. The parent
         // is `stagingRoot` (not /tmp, issue #29) so every ancestor passes the runner's root-path check.
-        guard prepareStagingRoot() else {
+        guard let staging = try? prepareStagingRoot() else {
             reply(nil, "rejected: staging root \(stagingRoot) is not a secure root-owned directory")
             return
         }
-        let secureStagingDir = URL(fileURLWithPath: stagingRoot).appendingPathComponent("stage-\(UUID().uuidString)")
-        guard mkdir(secureStagingDir.path, 0o700) == 0 else {
+        defer { close(staging.fd) }
+        let stageName = "stage-\(UUID().uuidString)"
+        guard mkdirat(staging.fd, stageName, 0o700) == 0 else {
             reply(nil, "rejected: failed to create secure staging directory: \(String(cString: strerror(errno)))")
             return
         }
-        if geteuid() == 0 {
-            _ = chown(secureStagingDir.path, 0, 0)
-            _ = chmod(secureStagingDir.path, 0o700)
-        }
-        defer {
-            try? FileManager.default.removeItem(at: secureStagingDir)
-        }
-
+        defer { try? removeEntry(in: staging.fd, name: stageName, device: staging.device) }
+        let secureStagingDir = URL(fileURLWithPath: stagingRoot).appendingPathComponent(stageName)
         let stagedCliSrcDir = secureStagingDir.appendingPathComponent("cli-src")
         do {
+            let fd = try openDirectory(secureStagingDir.path, create: false, mode: 0o700)
+            defer { close(fd) }
             try FileManager.default.copyItem(at: cliSrcDir, to: stagedCliSrcDir)
-            if geteuid() == 0 {
-                setSecureOwnershipRecursively(at: stagedCliSrcDir)
-            }
+            try setSecureOwnershipRecursively(at: stagedCliSrcDir)
         } catch {
-            reply(nil, "rejected: failed to copy cli-src to secure staging directory: \(error)")
+            reply(nil, "rejected: could not securely stage cli-src")
             return
         }
 
@@ -925,24 +1017,22 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     /// Creates `stagingRoot` (0700, root:wheel when root) if missing, then verifies it is a real
     /// directory (not a symlink) that isn't group/world-writable and, when running as root, is
     /// root-owned. Also removes `stage-*` leftovers from a helper that crashed mid-stage — only
-    /// direct children with that prefix, nothing else in the root is touched.
-    private func prepareStagingRoot() -> Bool {
-        if mkdir(stagingRoot, 0o700) == 0, geteuid() == 0 {
-            _ = chown(stagingRoot, 0, 0)
-            _ = chmod(stagingRoot, 0o700)
+    /// direct children with that prefix, nothing else in the root is touched. The caller owns
+    /// the verified descriptor through creation and cleanup of its own stage directory.
+    private func prepareStagingRoot() throws -> (fd: Int32, device: dev_t) {
+        let fd = try openDirectory(stagingRoot, create: true, mode: 0o700)
+        do {
+            var st = stat()
+            guard fstat(fd, &st) == 0, st.st_mode & 0o777 == 0o700, st.st_uid == geteuid(),
+                  geteuid() != 0 || st.st_gid == 0 else { throw POSIXError(.EPERM) }
+            for name in try directoryEntries(fd) where name.hasPrefix("stage-") {
+                try removeEntry(in: fd, name: name, device: st.st_dev)
+            }
+            return (fd, st.st_dev)
+        } catch {
+            close(fd)
+            throw error
         }
-        var st = stat()
-        guard lstat(stagingRoot, &st) == 0,
-              (st.st_mode & S_IFMT) == S_IFDIR,
-              (st.st_mode & 0o022) == 0,
-              geteuid() != 0 || st.st_uid == 0
-        else { return false }
-
-        let entries = (try? FileManager.default.contentsOfDirectory(atPath: stagingRoot)) ?? []
-        for name in entries where name.hasPrefix("stage-") {
-            try? FileManager.default.removeItem(atPath: (stagingRoot as NSString).appendingPathComponent(name))
-        }
-        return true
     }
 
     public func version(reply: @escaping (String?) -> Void) {
@@ -955,7 +1045,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         // Lists through the guest a GUI mount uses (the user's ntfsgo folder), prepared from
         // the bundled guest first when needed. A root-owned state folder can't work: anylinuxfs
         // sets its guest up as the user, which failed with "permission denied" and listed nothing.
-        let script = "\(resolvePrefix())/libexec/ntfsmac/lib/list-for-app.sh"
+        let script = "\(runtimePrefix)/libexec/ntfsmac/lib/list-for-app.sh"
         guard FileManager.default.isExecutableFile(atPath: script) else {
             reply(nil, "rejected: drive listing script not found or not executable at \(script)")
             return
@@ -1002,7 +1092,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(nil, "rejected: device \"\(device)\" does not match \(deviceNamePattern)")
             return
         }
-        let result = runner.run("\(resolvePrefix())/libexec/ntfsmac/lib/security-status.sh", [device], timeout: 10.0)
+        let result = runner.run("\(runtimePrefix)/libexec/ntfsmac/lib/security-status.sh", [device], timeout: 10.0)
         encode(result, reply: reply)
     }
 
@@ -1036,6 +1126,11 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         // those). Replying first, then self-terminating last, is the fix: nothing after this
         // point should assume the helper is still reachable.
         _ = runner.run("/bin/launchctl", ["bootout", "system/\(label)"])
+    }
+
+    public func exitHelper(authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.teardown, authorization, reply: reply) else { return }
+        exitHelper(reply: reply)
     }
 
     public func exitHelper(reply: @escaping (Data?, String?) -> Void) {
@@ -1094,6 +1189,19 @@ public struct ClientCodeInfo: Equatable, Sendable {
 /// Injected so the caller policy can be tested without real signed bundles.
 public protocol ClientCodeInspecting: Sendable {
     func inspect(auditToken: audit_token_t, expectedIdentifier: String) -> ClientCodeInfo?
+    func validateBundle(_ app: URL, identifier: String) -> Bool
+}
+
+extension ClientCodeInspecting {
+    public func validateBundle(_ app: URL, identifier: String) -> Bool {
+        var bundle: SecStaticCode?
+        var requirement: SecRequirement?
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &bundle) == errSecSuccess, let bundle,
+              SecRequirementCreateWithString("identifier \"\(identifier)\"" as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { return false }
+        let strict = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+        return SecStaticCodeCheckValidity(bundle, strict, requirement) == errSecSuccess
+    }
 }
 
 /// Where a client app's embedded copy of the helper lives, given the client's main executable:
@@ -1113,10 +1221,7 @@ public func embeddedHelperURL(forClientExecutable executable: URL, helperLabel: 
 
 /// SHA-256 of a regular file. Symlinks, directories and unreadable files give nil.
 public func sha256OfRegularFile(_ url: URL) -> Data? {
-    guard let type = try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType,
-          type == .typeRegular,
-          let data = try? Data(contentsOf: url)
-    else { return nil }
+    guard let data = try? readRegularFile(AT_FDCWD, url.path, limit: 256 * 1024 * 1024) else { return nil }
     return Data(SHA256.hash(data: data))
 }
 
@@ -1124,7 +1229,7 @@ public func sha256OfRegularFile(_ url: URL) -> Data? {
 ///
 /// Accepts a caller only when:
 /// 1. it has a kernel audit token (no pid fallback — pids can be recycled);
-/// 2. its running code satisfies `identifier "io.github.tigatron.ntfsgo"` and its bundle passes strict,
+/// 2. its running code has an allowed app or bridge identifier and its host bundle passes strict,
 ///    nested-code signature validation;
 /// 3. it is a `.app` bundle executable whose embedded `Contents/Library/LaunchServices/<helper>`
 ///    is byte-identical (SHA-256) to the helper binary that is running now.
@@ -1136,7 +1241,8 @@ public func sha256OfRegularFile(_ url: URL) -> Data? {
 /// per-action administrator authorization every mutating call must carry (`OperationAuthorization`).
 /// With a Developer ID this would become a team-ID requirement instead.
 public struct ClientCallerPolicy: Sendable {
-    public let expectedIdentifier: String
+    public let allowedIdentifiers: Set<String>
+    public let outerBundleIdentifier: String
     public let helperLabel: String
     /// SHA-256 of the running helper binary; nil means it couldn't be read, so every caller is refused.
     public let runningHelperDigest: Data?
@@ -1148,26 +1254,61 @@ public struct ClientCallerPolicy: Sendable {
                 runningHelperDigest: Data?,
                 inspector: any ClientCodeInspecting = SystemClientCodeInspector(),
                 digestOfFile: @escaping @Sendable (URL) -> Data? = sha256OfRegularFile) {
-        self.expectedIdentifier = expectedIdentifier
+        self.init(allowedIdentifiers: [expectedIdentifier], outerBundleIdentifier: expectedIdentifier,
+                  helperLabel: helperLabel, runningHelperDigest: runningHelperDigest,
+                  inspector: inspector, digestOfFile: digestOfFile)
+    }
+
+    public init(allowedIdentifiers: Set<String>, outerBundleIdentifier: String,
+                helperLabel: String, runningHelperDigest: Data?,
+                inspector: any ClientCodeInspecting = SystemClientCodeInspector(),
+                digestOfFile: @escaping @Sendable (URL) -> Data? = sha256OfRegularFile) {
+        self.allowedIdentifiers = allowedIdentifiers
+        self.outerBundleIdentifier = outerBundleIdentifier
         self.helperLabel = helperLabel
         self.runningHelperDigest = runningHelperDigest
         self.inspector = inspector
         self.digestOfFile = digestOfFile
     }
 
-    public func accepts(auditToken: audit_token_t?) -> Bool {
-        guard let auditToken, let runningHelperDigest,
-              let info = inspector.inspect(auditToken: auditToken, expectedIdentifier: expectedIdentifier),
-              info.signatureValid,
-              let executable = info.mainExecutable,
-              let embedded = embeddedHelperURL(forClientExecutable: executable, helperLabel: helperLabel),
-              let embeddedDigest = digestOfFile(embedded)
-        else { return false }
-        return embeddedDigest == runningHelperDigest
+    private func verifyBundleAndHelper(_ app: URL) -> Bool {
+        guard let runningHelperDigest, inspector.validateBundle(app, identifier: outerBundleIdentifier) else {
+            return false
+        }
+        let embedded = app.appendingPathComponent("Contents/Library/LaunchServices/\(helperLabel)")
+        return digestOfFile(embedded) == runningHelperDigest
     }
 
-    public func accepts(connection: NSXPCConnection) -> Bool {
-        accepts(auditToken: connection.connectionAuditToken)
+    /// Reopen the bound bundle at mutation time. The audit-token caller may be the bridge,
+    /// so also verify the separate executable the shim will launch.
+    public func verifyAppBundle(_ app: URL) -> Bool {
+        guard let target = CLIShimManager.executable(in: app), verifyBundleAndHelper(app),
+              let info = try? readRegularFile(AT_FDCWD, app.appendingPathComponent("Contents/Info.plist").path),
+              let plist = try? PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any],
+              let executable = plist["CFBundleExecutable"] as? String,
+              executable == (target as NSString).lastPathComponent else { return false }
+        return inspector.validateBundle(URL(fileURLWithPath: target), identifier: outerBundleIdentifier)
+    }
+
+    public func verifiedAppBundleURL(auditToken: audit_token_t?) -> URL? {
+        guard let auditToken else { return nil }
+        for identifier in allowedIdentifiers {
+            guard let info = inspector.inspect(auditToken: auditToken, expectedIdentifier: identifier),
+                  info.signatureValid, let executable = info.mainExecutable,
+                  embeddedHelperURL(forClientExecutable: executable, helperLabel: helperLabel) != nil
+            else { continue }
+            let app = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            return verifyBundleAndHelper(app) ? app : nil
+        }
+        return nil
+    }
+
+    public func verifiedAppBundleURL(for connection: NSXPCConnection) -> URL? {
+        verifiedAppBundleURL(auditToken: connection.connectionAuditToken)
+    }
+
+    public func accepts(auditToken: audit_token_t?) -> Bool {
+        verifiedAppBundleURL(auditToken: auditToken) != nil
     }
 }
 

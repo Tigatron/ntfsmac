@@ -1,8 +1,46 @@
 diff --git a/anylinuxfs/src/cmd_mount.rs b/anylinuxfs/src/cmd_mount.rs
-index 88fe4d2..3fff0ce 100644
+index 88fe4d2..2b0676e 100644
 --- a/anylinuxfs/src/cmd_mount.rs
 +++ b/anylinuxfs/src/cmd_mount.rs
-@@ -963,12 +963,144 @@ fn setup_rpcbind_services<'a>(
+@@ -102,13 +102,7 @@ fn wait_for_nfs_server(
+ }
+
+ pub(crate) fn unmount_fs(volume_path: &Path) -> anyhow::Result<()> {
+-    #[cfg(target_os = "macos")]
+-    let status = Command::new("diskutil")
+-        .arg("unmount")
+-        .arg(volume_path)
+-        .status()?;
+-    #[cfg(target_os = "linux")]
+-    let status = Command::new("umount").arg(volume_path).status()?;
++    let status = fsutil::ntfsmac_unmount_command(volume_path.as_os_str().as_bytes()).status()?;
+
+     if !status.success() {
+         anyhow::bail!(
+@@ -912,8 +906,9 @@ fn setup_rpcbind_services<'a>(
+
+             if any_root_svcs {
+                 safe_println!("rpcbind already running, need to use sudo for NFS setup")?;
+-                Command::new("sudo")
+-                    .arg("-S")
++                let mut sudo = Command::new("sudo");
++                fsutil::ntfsmac_scrub_passphrase_env(&mut sudo);
++                sudo.arg("-S")
+                     .arg(&config.common.paths.exec_path)
+                     .arg("rpcbind")
+                     .arg("unregister")
+@@ -942,7 +937,9 @@ fn setup_rpcbind_services<'a>(
+             config.common.privilege.sudo_uid,
+             config.common.privilege.sudo_gid,
+         ) {
+-            let status = Command::new(&config.common.paths.exec_path)
++            let mut cmd = Command::new(&config.common.paths.exec_path);
++            fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
++            let status = cmd
+                 .arg("rpcbind")
+                 .arg("register")
+                 .uid(uid)
+@@ -963,12 +960,144 @@ fn setup_rpcbind_services<'a>(
      Ok(())
  }
 
@@ -147,7 +185,7 @@ index 88fe4d2..3fff0ce 100644
      nfs_opts: fsutil::NfsOptions,
  }
 
-@@ -1005,6 +1137,10 @@ impl<'a> NfsShareSetup<'a> {
+@@ -1005,6 +1134,10 @@ impl<'a> NfsShareSetup<'a> {
              config,
              vm_host_b,
              share_path,
@@ -158,7 +196,7 @@ index 88fe4d2..3fff0ce 100644
              nfs_opts,
          }
      }
-@@ -1022,7 +1158,11 @@ impl<'a> NfsShareSetup<'a> {
+@@ -1022,7 +1155,11 @@ impl<'a> NfsShareSetup<'a> {
                  }
                  .join(MOUNT_BASE);
 
@@ -171,7 +209,7 @@ index 88fe4d2..3fff0ce 100644
                  if mount_name.is_empty() {
                      mount_name = b"root";
                  }
-@@ -1052,26 +1192,20 @@ impl<'a> NfsShareSetup<'a> {
+@@ -1052,26 +1189,20 @@ impl<'a> NfsShareSetup<'a> {
              }
          };
 
@@ -210,7 +248,7 @@ index 88fe4d2..3fff0ce 100644
              .uid(self.config.common.privilege.invoker_uid)
              .gid(self.config.common.privilege.invoker_gid)
              .stdout(Stdio::null())
-@@ -1080,7 +1214,7 @@ impl<'a> NfsShareSetup<'a> {
+@@ -1080,7 +1211,7 @@ impl<'a> NfsShareSetup<'a> {
 
          if !status.success() {
              // otherwise run as root (probably the mount point wasn't accessible)
@@ -219,7 +257,7 @@ index 88fe4d2..3fff0ce 100644
          }
 
          if !status.success() {
-@@ -1098,13 +1232,13 @@ impl<'a> NfsShareSetup<'a> {
+@@ -1098,13 +1229,15 @@ impl<'a> NfsShareSetup<'a> {
              let mut shell_script =
              br#"afplay /System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Volume\ Mount.aif \
                  -v $(awk "BEGIN { print "$(osascript -e "get alert volume of (get volume settings)")"/100 };")"#.to_vec();
@@ -228,7 +266,10 @@ index 88fe4d2..3fff0ce 100644
 -            shell_script.extend_from_slice(b"\"");
 +            shell_script.extend_from_slice(b" &! open \"$1\"");
              let shell_script = OsStr::from_bytes(&shell_script);
-             let _ = Command::new("sh")
+-            let _ = Command::new("sh")
++            let mut open = Command::new("sh");
++            fsutil::ntfsmac_scrub_passphrase_env(&mut open);
++            let _ = open
                  .arg("-c")
                  .arg(shell_script)
 +                .arg("ntfsgo-open")
@@ -236,7 +277,7 @@ index 88fe4d2..3fff0ce 100644
                  .uid(self.config.common.privilege.invoker_uid)
                  .gid(self.config.common.privilege.invoker_gid)
                  .stdout(Stdio::null())
-@@ -1325,6 +1459,10 @@ impl super::AppRunner {
+@@ -1325,6 +1458,10 @@ impl super::AppRunner {
 
          #[allow(unused_mut)]
          let (mut dev_info, mut mnt_dev_info, _disks) = claim_devices(&mut config)?;
@@ -248,10 +289,29 @@ index 88fe4d2..3fff0ce 100644
          #[allow(unused_mut)]
          let mut opts = VMOpts::new()
 diff --git a/anylinuxfs/src/diskutil/darwin.rs b/anylinuxfs/src/diskutil/darwin.rs
-index aecbd63..02cbb92 100644
+index aecbd63..e680074 100644
 --- a/anylinuxfs/src/diskutil/darwin.rs
 +++ b/anylinuxfs/src/diskutil/darwin.rs
-@@ -205,6 +205,58 @@ pub(super) fn augment_line(
+@@ -27,6 +27,7 @@ use crate::utils::cfdict_get_value;
+
+ pub(super) fn diskutil_list_from_plist(disk: Option<&str>) -> anyhow::Result<Plist> {
+     let mut cmd = Command::new("diskutil");
++    fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
+     cmd.arg("list").arg("-plist");
+     if let Some(d) = disk {
+         cmd.arg(d);
+@@ -92,7 +93,9 @@ pub(super) fn process_disk_via_diskutil(
+     let selected_partitions = partitions_with_part_type(&plist_out, &filter.part_types);
+     let disks_without_part_table = disks_without_partition_table(&plist_out);
+
+-    let output = Command::new("diskutil")
++    let mut cmd = Command::new("diskutil");
++    fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
++    let output = cmd
+         .arg("list")
+         .args(disk)
+         .output()
+@@ -205,6 +208,58 @@ pub(super) fn augment_line(
      )
  }
 
@@ -310,7 +370,7 @@ index aecbd63..02cbb92 100644
  struct DaDiskArgs<ContextType> {
      context: *mut c_void,
      descr: Option<CFRetained<CFDictionary>>,
-@@ -240,8 +292,7 @@ impl<ContextType> DaDiskArgs<ContextType> {
+@@ -240,8 +295,7 @@ impl<ContextType> DaDiskArgs<ContextType> {
              unsafe { cfdict_get_value(self.descr()?, "DAVolumePath") };
          volume_path
              .map(|url| CFURL::string(url).to_string())
@@ -357,7 +417,7 @@ index 0405357..d3e9b8b 100644
 
  pub(super) fn normalize_pt_type(pt_type: &str) -> String {
 diff --git a/anylinuxfs/src/fsutil.rs b/anylinuxfs/src/fsutil.rs
-index 6448f37..2f26c90 100644
+index 6448f37..85d0ca2 100644
 --- a/anylinuxfs/src/fsutil.rs
 +++ b/anylinuxfs/src/fsutil.rs
 @@ -1,5 +1,5 @@
@@ -367,10 +427,35 @@ index 6448f37..2f26c90 100644
  use common_utils::{PathExt, host_eprintln, host_println};
  use derive_more::{Deref, DerefMut};
  use rayon::prelude::*;
-@@ -310,6 +310,79 @@ mod dirtrie {
+@@ -222,10 +222,9 @@ pub fn cleanup_stale_nfs_client_mount(device: &str) -> anyhow::Result<()> {
+     let mounts = procfs::mounts().context("Failed to read /proc/mounts")?;
+     for entry in mounts {
+         if entry.fs_spec == device {
+-            let _ = Command::new("umount")
+-                .arg("-f")
+-                .arg(&entry.fs_file)
+-                .status();
++            let mut cmd = Command::new("umount");
++            ntfsmac_scrub_passphrase_env(&mut cmd);
++            let _ = cmd.arg("-f").arg(&entry.fs_file).status();
+         }
+     }
+     Ok(())
+@@ -310,6 +309,106 @@ mod dirtrie {
      }
  }
 
++// Only the guest unlock path needs these variables. Never mutate the process environment.
++pub(crate) fn ntfsmac_scrub_passphrase_env(cmd: &mut Command) {
++    cmd.env_remove("ALFS_PASSPHRASE");
++    cmd.env_remove("ALFS_PASSPHRASE1");
++    for (k, _) in std::env::vars_os() {
++        if k.as_bytes().starts_with(b"ALFS_PASSPHRASE") {
++            cmd.env_remove(&k);
++        }
++    }
++}
++
 +// Host paths (including the root unmount path traversed by the trie)
 +// must stay single, literal argv entries. Keep upstream's privilege policy.
 +pub(crate) fn ntfsmac_mount_command(
@@ -387,6 +472,7 @@ index 6448f37..2f26c90 100644
 +    } else {
 +        Command::new("mount")
 +    };
++    ntfsmac_scrub_passphrase_env(&mut cmd);
 +    let source = [host, b":", share].concat();
 +    cmd.args(["-t", "nfs", "-o"])
 +        .arg(OsStr::from_bytes(opts))
@@ -395,7 +481,7 @@ index 6448f37..2f26c90 100644
 +    cmd
 +}
 +
-+fn ntfsmac_unmount_command(point: &[u8]) -> Command {
++pub(crate) fn ntfsmac_unmount_command(point: &[u8]) -> Command {
 +    #[cfg(target_os = "macos")]
 +    let mut cmd = {
 +        let mut diskutil = Command::new("diskutil");
@@ -404,8 +490,23 @@ index 6448f37..2f26c90 100644
 +    };
 +    #[cfg(target_os = "linux")]
 +    let mut cmd = Command::new("umount");
++    ntfsmac_scrub_passphrase_env(&mut cmd);
 +    cmd.arg(OsStr::from_bytes(point));
 +    cmd
++}
++
++#[test]
++fn ntfsmac_mount_and_unmount_scrub_passphrases() {
++    let point = Path::new("/Volumes/fixture");
++    for cmd in [
++        ntfsmac_mount_command(b"soft", b"host", b"/mnt/data", point, false),
++        ntfsmac_mount_command(b"soft", b"host", b"/mnt/data", point, true),
++        ntfsmac_unmount_command(point.as_os_str().as_bytes()),
++    ] {
++        for key in ["ALFS_PASSPHRASE", "ALFS_PASSPHRASE1"] {
++            assert!(cmd.get_envs().any(|(k, v)| k == key && v.is_none()));
++        }
++    }
 +}
 +
 +#[cfg(all(test, target_os = "macos"))]
@@ -447,7 +548,7 @@ index 6448f37..2f26c90 100644
  fn parallel_mount_recursive(
      vm_host: &[u8],
      mnt_point_base: PathBuf,
-@@ -318,24 +391,14 @@ fn parallel_mount_recursive(
+@@ -318,24 +417,14 @@ fn parallel_mount_recursive(
      elevate: bool,
  ) -> anyhow::Result<()> {
      if let Some((rel_path, nfs_path)) = &trie.paths {
@@ -477,7 +578,7 @@ index 6448f37..2f26c90 100644
 
          if !status.success() {
              anyhow::bail!(
-@@ -388,20 +451,126 @@ pub fn mount_nfs_subdirs<'a>(
+@@ -388,20 +477,126 @@ pub fn mount_nfs_subdirs<'a>(
      Ok(())
  }
 
@@ -626,6 +727,21 @@ index b991940..da14991 100644
          fs_driver,
          assemble_raid,
          bind_addr,
+diff --git a/anylinuxfs/src/netutil.rs b/anylinuxfs/src/netutil.rs
+index 505e5b4..62145b1 100644
+--- a/anylinuxfs/src/netutil.rs
++++ b/anylinuxfs/src/netutil.rs
+@@ -211,7 +211,9 @@ mod darwin {
+             rand::random(),
+             rand::random(),
+         );
+-        let success = Command::new("/sbin/ifconfig")
++        let mut cmd = Command::new("/sbin/ifconfig");
++        crate::fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
++        let success = cmd
+             .arg("lo0")
+             .arg("inet6")
+             .arg(addr.to_string())
 diff --git a/anylinuxfs/src/settings.rs b/anylinuxfs/src/settings.rs
 index bc613f2..bae61fa 100644
 --- a/anylinuxfs/src/settings.rs
@@ -665,3 +781,83 @@ index 07eee0a..e698549 100644
      let assemble_raid = config.assemble_raid;
 
      let mut bind_addrs = HashSet::new();
+diff --git a/anylinuxfs/src/vm_image.rs b/anylinuxfs/src/vm_image.rs
+index 2dfa18c..d974d41 100644
+--- a/anylinuxfs/src/vm_image.rs
++++ b/anylinuxfs/src/vm_image.rs
+@@ -82,6 +82,7 @@ mod alpine {
+
+         let _inner = guard.upgrade()?;
+         let mut init_rootfs_cmd = Command::new(&config.paths.init_rootfs_path);
++        fsutil::ntfsmac_scrub_passphrase_env(&mut init_rootfs_cmd);
+         // run init-rootfs with dropped privileges
+         privilege::run_as_invoker(
+             &mut init_rootfs_cmd,
+@@ -485,7 +486,9 @@ mod freebsd {
+     }
+
+     fn fetch(url: &str, dest_dir: &Path) -> anyhow::Result<()> {
+-        let curl_status = Command::new("/usr/bin/curl")
++        let mut cmd = Command::new("/usr/bin/curl");
++        crate::fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
++        let curl_status = cmd
+             .current_dir(dest_dir)
+             .args(&["-LO"])
+             .arg(url)
+@@ -510,7 +513,9 @@ mod freebsd {
+         working_dir: &Path,
+         dest_dir: &Path,
+     ) -> anyhow::Result<()> {
+-        let tar_status = Command::new(TAR)
++        let mut cmd = Command::new(TAR);
++        crate::fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
++        let tar_status = cmd
+             .current_dir(working_dir)
+             .args(&["xf"])
+             .arg(archive_path.as_ref())
+@@ -533,7 +538,9 @@ mod freebsd {
+     }
+
+     fn create_sparse_file(path: impl AsRef<Path>, size_spec: &str) -> anyhow::Result<()> {
+-        let truncate_status = Command::new("/usr/bin/truncate")
++        let mut cmd = Command::new("/usr/bin/truncate");
++        crate::fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
++        let truncate_status = cmd
+             .arg("-s")
+             .arg(size_spec)
+             .arg(path.as_ref())
+@@ -651,7 +658,9 @@ pub fn create_iso(
+     file_list: IsoAdd<'_, '_>,
+     label: Option<&str>,
+ ) -> anyhow::Result<()> {
+-    let tar_status = Command::new(TAR)
++    let mut cmd = Command::new(TAR);
++    fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
++    let tar_status = cmd
+         .current_dir(working_dir)
+         .args(&["cf"])
+         .arg(iso_path.as_ref())
+diff --git a/anylinuxfs/src/vm_network/darwin.rs b/anylinuxfs/src/vm_network/darwin.rs
+index c1c7653..ccabe0a 100644
+--- a/anylinuxfs/src/vm_network/darwin.rs
++++ b/anylinuxfs/src/vm_network/darwin.rs
+@@ -126,6 +126,7 @@ pub fn start_vmnet_helper(config: &Config) -> anyhow::Result<NetHelperService> {
+     host_println!("Selected vmnet CIDR: {}", vmnet_cidr);
+
+     let mut vmnet_helper_cmd = Command::new(&config.paths.vmnet_helper_path);
++    crate::fsutil::ntfsmac_scrub_passphrase_env(&mut vmnet_helper_cmd);
+
+     let vmnet_helper_err = File::create(&config.logs.nethelper_log_path)
+         .context("Failed to create vmnet-helper.log file")?;
+diff --git a/anylinuxfs/src/vm_network/mod.rs b/anylinuxfs/src/vm_network/mod.rs
+index d3da924..8b0a377 100644
+--- a/anylinuxfs/src/vm_network/mod.rs
++++ b/anylinuxfs/src/vm_network/mod.rs
+@@ -96,6 +96,7 @@ pub fn start_gvproxy(config: &Config) -> anyhow::Result<NetHelperService> {
+     }
+
+     let mut gvproxy_cmd = Command::new(&config.paths.gvproxy_path);
++    crate::fsutil::ntfsmac_scrub_passphrase_env(&mut gvproxy_cmd);
+
+     let gvproxy_out = File::create(&config.logs.nethelper_log_path)
+         .context("Failed to create nethelper log file")?;

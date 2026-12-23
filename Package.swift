@@ -2,8 +2,7 @@
 import Foundation
 import PackageDescription
 
-// GUI + privileged-helper package (PLAN.md Phase 3). Targets are added to incrementally as
-// later §6 units land — this file only declares what `3-xpc-helper` needs.
+// The transitional SwiftUI client and the one-shot bridge share the helper contract.
 
 // `#filePath` gives this manifest's own absolute path regardless of the CWD `swift build` is
 // invoked from (build/package-app.sh, CI, or Xcode) — resolving helper/Info.plist and
@@ -19,6 +18,8 @@ let package = Package(
     products: [
         .library(name: "HelperShared", targets: ["HelperShared"]),
         .executable(name: "ntfsgo-helper", targets: ["ntfsgo-helper"]),
+        .library(name: "XPCBridgeCore", targets: ["XPCBridgeCore"]),
+        .executable(name: "ntfsgo-xpc", targets: ["ntfsgo-xpc"]),
         .library(name: "NtfsmacGUI", targets: ["NtfsmacGUI"]),
         .executable(name: "ntfsgo-gui", targets: ["ntfsgo-gui"]),
     ],
@@ -27,13 +28,13 @@ let package = Package(
             name: "HelperShared",
             path: "helper",
             exclude: ["main.swift", "Info.plist", "launchd.plist", "Tests"],
-            sources: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "IdleExit.swift"]
+            sources: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "IdleExit.swift", "OpsState.swift", "CLIShim.swift", "SecureFiles.swift"]
         ),
         .executableTarget(
             name: "ntfsgo-helper",
             dependencies: ["HelperShared"],
             path: "helper",
-            exclude: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "IdleExit.swift", "Info.plist", "launchd.plist", "Tests"],
+            exclude: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "IdleExit.swift", "OpsState.swift", "CLIShim.swift", "SecureFiles.swift", "Info.plist", "launchd.plist", "Tests"],
             sources: ["main.swift"],
             // SMJobBless reads a raw (non-.app-bundled) helper tool's identity straight out of
             // its Mach-O sections, not from a plist file sitting next to it on disk — these two
@@ -57,6 +58,21 @@ let package = Package(
             name: "HelperTests",
             dependencies: ["HelperShared"],
             path: "helper/Tests"
+        ),
+        .target(
+            name: "XPCBridgeCore", dependencies: ["HelperShared"],
+            path: "xpc", exclude: ["App", "Tests", "Info.plist"]
+        ),
+        .executableTarget(
+            name: "ntfsgo-xpc", dependencies: ["HelperShared", "XPCBridgeCore"], path: "xpc/App",
+            // SMJobBless can inspect the individually signed secondary executable.
+            linkerSettings: [.unsafeFlags([
+                "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
+                "-Xlinker", packageDir.appendingPathComponent("xpc/Info.plist").path,
+            ])]
+        ),
+        .testTarget(
+            name: "XPCBridgeTests", dependencies: ["XPCBridgeCore", "HelperShared"], path: "xpc/Tests"
         ),
         .target(
             name: "NtfsmacGUI",

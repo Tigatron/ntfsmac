@@ -19,6 +19,7 @@ import CryptoKit
 
 public enum PrivilegedOperation: String, CaseIterable, Sendable {
     case mount, unmount, install, remove, uninstall, teardown
+    case cliShim = "clishim"
 
     public var rightName: String { "io.github.tigatron.ntfsgo.\(rawValue)" }
 
@@ -26,6 +27,7 @@ public enum PrivilegedOperation: String, CaseIterable, Sendable {
     public var prompt: String {
         switch self {
         case .mount: "NTFSGo wants to mount a drive."
+        case .cliShim: "NTFSGo wants to install or remove the ntfsgo command-line tool."
         case .unmount: "NTFSGo wants to unmount a drive."
         case .install: "NTFSGo wants to finish setting up."
         case .remove: "NTFSGo wants to remove its command-line tools and cached files."

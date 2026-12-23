@@ -6,14 +6,25 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$REPO_ROOT/build/package-app.sh"
 
   RELEASE_DIR="$(mktemp -d)"
   OUT_DIR="$(mktemp -d)"
 
+  # Keep the generated manifest and test-only runtime fixtures outside the checkout.
+  local fixture="$OUT_DIR/checkout"
+  mkdir -p "$fixture/build" "$fixture/helper" "$fixture/vendor/bin"
+  cp "$REPO_ROOT/build/package-app.sh" "$fixture/build/"
+  cp "$REPO_ROOT/helper/"{GeneratedCLIManifest.swift,Info.plist} "$fixture/helper/"
+  local item
+  for item in cli gui install.sh LICENSE THIRD_PARTY_LICENSES.md build/lib build/verify-runtime-alpine.sh build/sources.lock vendor/src; do
+    ln -s "$REPO_ROOT/$item" "$fixture/$item"
+  done
+  SCRIPT="$fixture/build/package-app.sh"
+
   # Real Mach-O fixtures (codesign needs a real binary) standing in for the swift-build
   # release output, named exactly what `swift build -c release` would produce.
   cp /bin/echo "$RELEASE_DIR/ntfsgo-gui"
+  cp /bin/echo "$RELEASE_DIR/ntfsgo-xpc"
   local mock_c="$RELEASE_DIR/mock.c"
   printf '#include <stdio.h>\n#include <string.h>\nint main(int argc, char **argv) {\n  if (argc > 1 && strcmp(argv[1], "--print-tree-hash") == 0) {\n    printf("mocktreehash1234567890abcdef123\\n");\n  }\n  return 0;\n}\n' > "$mock_c"
   if command -v xcrun >/dev/null 2>&1; then
@@ -34,6 +45,10 @@ setup() {
     source "$REPO_ROOT/build/lib/lock.sh"
     source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
     runtime_alpine_load
+    for tool in anylinuxfs init-rootfs; do
+      printf '%s\n' "$ALPINE_RUNTIME_REF" "$ALPINE_RUNTIME_BASE_DIR" "$ALPINE_RUNTIME_VERSION" > "$fixture/vendor/bin/$tool"
+      chmod +x "$fixture/vendor/bin/$tool"
+    done
     printf 'guest' > "$OUT_DIR/guest.tar.xz"
     printf 'GUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=%s\n' \
       "$(shasum -a 256 "$OUT_DIR/guest.tar.xz" | cut -d' ' -f1)" "$ALPINE_RUNTIME_VERSION" > "$OUT_DIR/guest.lock"
@@ -55,6 +70,9 @@ teardown() {
   [ -d "$APP" ]
   [ -f "$APP/Contents/Info.plist" ]
   [ -f "$APP/Contents/MacOS/ntfsgo-gui" ]
+  [ -x "$APP/Contents/MacOS/ntfsgo-xpc" ]
+  codesign --verify --strict -R='identifier "io.github.tigatron.ntfsgo.xpc"' "$APP/Contents/MacOS/ntfsgo-xpc"
+  codesign --verify --deep --strict "$APP"
   [ -f "$APP/Contents/Resources/AppIcon.icns" ]
   cmp "$REPO_ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
   cmp "$REPO_ROOT/THIRD_PARTY_LICENSES.md" "$APP/Contents/Resources/THIRD_PARTY_LICENSES.md"

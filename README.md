@@ -4,7 +4,7 @@
 
 NTFSGo gives Apple Silicon Macs read/write access to NTFS without a kernel extension or changes to System Integrity Protection. [anylinuxfs](https://github.com/nohajc/anylinuxfs) runs `ntfs-3g` in a small Linux VM. macOS mounts its export over a private vmnet bridge using soft NFS. The current desktop interface is a SwiftUI menu-bar app.
 
-**Development status** — Phase 1 covers the fork's identity, Unicode path handling and Go preflight checks. There is no published NTFSGo installer or Homebrew tap documented here. The shell mount dispatcher and the Go preflight command are separate entry points during this phase.
+**Development status** — Phase 2 adds the Swift XPC bridge, shared progress and Go Core contracts. The SwiftUI client still ships during the transition. There is no published NTFSGo installer or Homebrew tap documented here. The shell mount dispatcher and the Go preflight command are separate entry points during this phase.
 
 ## Check names before copying
 
@@ -26,6 +26,8 @@ NTFSGo uses its own app, helper, authorization rights, preferences and runtime p
 | Root-owned app runtime | `/Library/Application Support/io.github.tigatron.ntfsgo/runtime` |
 | Shell CLI prefix and command | `/usr/local/ntfsgo`, `/usr/local/bin/ntfsgo` |
 | Shared per-user guest and settings | `~/Library/Application Support/ntfsgo` |
+| One-shot bridge | `Contents/MacOS/ntfsgo-xpc` |
+| Current operation per device | `/var/run/io.github.tigatron.ntfsgo/ops/<device>.json` |
 | Shared per-user logs | `~/Library/Logs/ntfsgo` |
 
 The app and CLI share user data. Removing that data affects both. The app's privileged helper only runs the verified runtime at its fixed path. Read the [security policy](SECURITY.md) before testing privileged operations. Builds are ad-hoc signed and unnotarized.
@@ -46,6 +48,8 @@ For a checkout with the Go Core command, inspect its current options directly.
 go run -mod=readonly ./cmd/ntfsgo preflight --help
 ```
 
+The default Go client uses only `ntfsgo-xpc` beside the running executable in the same `.app/Contents/MacOS` directory. It ignores `NTFSGO_XPC_BIN` and fails outside an app bundle. Only `TestRealBridgeWhenProvided` reads that variable to pass a trusted local executable explicitly via `xpc.Client{BridgePath: ...}`. Both paths must be absolute and executable, with no symlinks. Use synthetic inputs for bridge tests.
+
 With Bats installed, these checks exercise the patch and host-side mount parsing without mounting a real drive.
 
 ```sh
@@ -58,7 +62,7 @@ bats tests/build/unicode-paths.bats tests/cli/unicode-paths.bats tests/cli/nfs-t
 | Phase | Status | Scope |
 | --- | --- | --- |
 | 1 | Completed | Independent identity, inherited Unicode fixes and dual-mode Go Core name checks |
-| 2 | Planned | Share the verified runtime across clients and extend the privileged helper |
+| 2 | Implemented | Share the verified runtime through the helper, a one-shot XPC bridge and Go Core contracts |
 | 3 | Planned | Give agents a CLI with predictable output and errors |
 | 4 | Planned | Replace the SwiftUI menu bar with a MyGo desktop client using the same Go Core |
 

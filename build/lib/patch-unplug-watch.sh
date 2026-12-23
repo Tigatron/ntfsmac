@@ -70,7 +70,9 @@ cm = replace_once(cm, """pub(crate) fn unmount_fs(volume_path: &Path) -> anyhow:
 """// The stale share after a surprise unplug: fixed diskutil arguments, mount point from
 // DiskArbitration (never user input).
 fn ntfsmac_force_unmount(mount_point: &str) -> anyhow::Result<()> {
-    let status = Command::new("/usr/sbin/diskutil")
+    let mut cmd = Command::new("/usr/sbin/diskutil");
+    fsutil::ntfsmac_scrub_passphrase_env(&mut cmd);
+    let status = cmd
         .args(["unmount", "force"])
         .arg(mount_point)
         .status()?;

@@ -1,6 +1,9 @@
 #!/bin/bash
 # cli/commands/mount.sh — 2-mount + 2-fs-driver-flag (PLAN.md §6, L1, L3, L6).
 set -u
+# Neither tracing nor inherited export attributes may copy a key into logs or sibling processes.
+set +x +a
+unset ALFS_PASSPHRASE recovery_key entered_key credential
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 # Audit F6: as root, refuse to run (or source anything else) from a tree another account can write.
@@ -59,7 +62,7 @@ cmd_mount() {
 
   # Recover only stale protection records before allocating another session. An unavailable
   # runtime status source is fail-closed: reconciliation preserves all existing anchors/routes.
-  security_reconcile >/dev/null || true
+  security_reconcile </dev/null >/dev/null || true
 
   local fs_driver="" device="" mount_point="" read_only="" ignore_perms="" recovery_key_stdin="" credential_required_error=""
   local -a positional=()
@@ -91,8 +94,8 @@ cmd_mount() {
         export NTFSMAC_PRESERVE_PRIVATE_RELAY="1"
         shift
         ;;
-      # Internal-safe credential channel used by the GUI helper and CLI automation. The BitLocker
-      # recovery key is read from stdin and is never placed in argv, the process environment, logs, or state.
+      # Read from stdin. Only the single anylinuxfs child gets ALFS_PASSPHRASE
+      # (upstream cli.rs). Keep the key out of argv, files, logs and state.
       --bitlocker-credential-stdin|--recovery-key-stdin)
         recovery_key_stdin="1"
         shift
