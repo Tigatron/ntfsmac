@@ -272,11 +272,14 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     #expect(data1 == nil)
     #expect(error1 == "rejected: invalid BitLocker password or recovery key")
 
-    let (data2, error2) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: "password\ninjection", authorization: testAuth(), reply: reply)
+    for separator in ["\r\n", "\r", "\n", "\0"] {
+        let (data, error) = await awaitReply { reply in
+            service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false,
+                          recoveryKey: "before\(separator)after", authorization: testAuth(), reply: reply)
+        }
+        #expect(data == nil)
+        #expect(error == "rejected: invalid BitLocker password or recovery key")
     }
-    #expect(data2 == nil)
-    #expect(error2 == "rejected: invalid BitLocker password or recovery key")
 
     let longKey = String(repeating: "a", count: 257)
     let (data3, error3) = await awaitReply { reply in
@@ -1828,8 +1831,25 @@ private func stageWithLegacyPrefix(marker: Bool, mounted: Bool) async throws -> 
     #expect(OperationRights.needsRewrite(stored: nil, for: .install), "a missing right is written")
 }
 
+@Test func customVolumePathsRequireCleanSegmentsAndByteLimit() {
+    let limit = "/Volumes/" + String(repeating: "中", count: 338)
+    #expect(limit.utf8.count == 1023)
+    for path in ["/Volumes/", "/Volumes/.", "/Volumes/..", "/Volumes//盘", "/Volumes/盘//名", "/Volumes/盘/",
+                 "/Volumes/盘/./名", "/Volumes/盘/../名", "/Volumes/盘/.", "/Volumes/..\u{0301}x", "/Volumes/a..\u{0301}",
+                 limit, limit + "x"] {
+        #expect(!isValidMountPoint(path))
+        #expect(!isValidUnmountTarget(path))
+    }
+    for path in ["/Volumes/中文/👩‍💻", String(limit.dropLast()) + "ab"] {
+        #expect(isValidMountPoint(path))
+        #expect(isValidUnmountTarget(path))
+    }
+}
+
 @Test func unicodeHelperUsesOneLiteralPathArgumentAndRetainsValidation() async {
-    let path = "/Volumes/研发 资料/相片備份 100% 📷"
+    let path = "/Volumes/研发 资料/相片備份 100% 📷 👩‍💻"
+    #expect(!isValidMountPoint("/Volumes/研发\u{202E}资料"))
+    #expect(!isValidUnmountTarget("/Volumes/研发\u{000A}资料"))
     #expect(isValidMountPoint(path))
     #expect(isValidUnmountTarget(path))
     #expect(!isValidMountPoint("/Volumes/研发/../秘密"))

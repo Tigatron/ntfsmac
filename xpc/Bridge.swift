@@ -9,7 +9,7 @@ struct Request: Decodable {
     }
 
     let action: String
-    let device, expectedToken, target, sessionId, installScriptPath: String?
+    let device, expectedToken, expectedUuid, target, sessionId, installScriptPath: String?
     let targets: [String]?
     let driver, mountPoint, recoveryKey, source, opId: String?
     let callerPid: Int32?
@@ -38,9 +38,7 @@ struct Request: Decodable {
         case "mount":
             guard device != nil, FsDriver(rawValue: driver ?? "ntfs-3g") != nil,
                   mountPoint.map(isValidMountPoint) ?? true else { return false }
-            if let key = recoveryKey {
-                return (1...256).contains(key.utf8.count) && !key.contains("\n") && !key.contains("\r") && !key.utf8.contains(0)
-            }
+            return recoveryKey.map(isValidRecoveryKey) ?? true
         case "unmount": return (target ?? device).map(isValidUnmountTarget) ?? false
         case "unmount-all":
             guard let targets else { return false }
@@ -96,6 +94,7 @@ struct Response: Encodable, Sendable {
     }
 
     static let invalid = failure("ERR_INVALID_REQUEST", "Invalid bridge request.")
+    static let mediaChanged = failure("ERR_MEDIA_CHANGED", "The media session or target properties changed.")
     static let authRequired = failure("ERR_AUTH_REQUIRED", "An unlocked console and administrator approval are required.", retryable: true)
     static let cancelled = failure("ERR_AUTH_CANCELLED", "Authorization cancelled.", retryable: true)
     static let unavailable = failure("ERR_HELPER_UNAVAILABLE", "The privileged helper is unavailable.", retryable: true)
@@ -115,23 +114,26 @@ struct Response: Encodable, Sendable {
         return (response.ok, try! encoder.encode(response))
     }
 
-    static func handle(_ input: Data, session: () -> Bool, confirm: (Request) -> Bool) -> Response {
+    static func handle(_ input: Data, session: () -> Bool, confirm: (Request) -> Bool,
+                       checkMedia: @escaping (String, String, Bool) -> Bool = { MediaSession.checked($0, expected: $1, write: $2) != nil },
+                       token: @escaping (String) -> String? = MediaSession.token,
+                       info: @escaping (String) -> [String: Any]? = MediaSession.info,
+                       authorize: @MainActor (Request, PrivilegedOperation, (Data) -> Response) -> Response = authorizeAndCall,
+                       send: @escaping @MainActor (Request, Data) -> Response = { helperCall($0, authorization: $1) }) -> Response {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard input.count <= inputLimit, let request = try? decoder.decode(Request.self, from: input) else { return .invalid }
         switch request.action {
         case "media-token":
             guard let device = request.device, validateDevice(device) else { return .invalid }
-            guard let token = MediaSession.token(device) else {
+            guard let token = token(device) else {
                 return .failure("ERR_MEDIA_UNAVAILABLE", "No live media session.", retryable: true)
             }
             return .success(.init(token: token))
         case "media-check":
             guard let device = request.device, validateDevice(device), let token = request.expectedToken,
                   UUID(uuidString: token) != nil, let write = request.write else { return .invalid }
-            guard MediaSession.checked(device, expected: token, write: write) != nil else {
-                return .failure("ERR_MEDIA_CHANGED", "The media session or target properties changed.")
-            }
+            guard checkMedia(device, token, write) else { return .mediaChanged }
             return .success(.init(token: token, valid: true))
         case "session-check": return .success(.init(active: session()))
         case "security-status":
@@ -142,11 +144,27 @@ struct Response: Encodable, Sendable {
             guard let operation = request.operation else { return .invalid }
             guard request.noAuthPrompt != true, session() else { return .authRequired }
             guard request.valid else { return .invalid }
+            func mediaMatches() -> Bool {
+                guard request.action == "mount", let device = request.device else { return true }
+                if let expected = request.expectedToken, !expected.isEmpty,
+                   !checkMedia(device, expected, !(request.readOnly ?? true)) { return false }
+                guard let expected = request.expectedUuid else { return true }
+                guard let uuid = UUID(uuidString: expected), let properties = info(device) else { return false }
+                return ["VolumeUUID", "DiskUUID"].contains { key in
+                    guard let value = properties[key] as? String else { return false }
+                    return UUID(uuidString: value) == uuid
+                }
+            }
+            guard mediaMatches() else { return .mediaChanged }
             if request.origin == "cli", request.confirmTarget ?? true {
                 guard confirm(request) else { return .cancelled }
                 guard session() else { return .authRequired }
             }
-            return authorizeAndCall(request, operation: operation)
+            return authorize(request, operation) { grant in
+                // A BSD name or the medium's write protection can change while approval is pending.
+                guard mediaMatches() else { return .mediaChanged }
+                return send(request, grant)
+            }
         }
     }
 

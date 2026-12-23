@@ -30,6 +30,7 @@ Go dependencies can be linked into the binaries that use them. Include the licen
 | --- | --- | --- |
 | [golang.org/x/text](https://pkg.go.dev/golang.org/x/text) | [BSD-3-Clause](https://go.googlesource.com/text/+/refs/heads/master/LICENSE) | Unicode handling in Go Core |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | [BSD-3-Clause](https://go.googlesource.com/sys/+/refs/heads/master/LICENSE) | Operating system interfaces for Go Core |
+| [howett.net/plist](https://pkg.go.dev/howett.net/plist@v1.0.1) | [BSD-2-Clause](https://github.com/DHowett/go-plist/blob/v1.0.1/LICENSE) | Decode diskutil property lists in Go Core |
 | [github.com/egoist/mygo](https://github.com/egoist/mygo) | MIT | Planned for the Phase 4 desktop client. Include its copyright and permission notice when integrated. |
 
 Redistributors are responsible for the licenses of all artifacts they ship, including transitive dependencies. Verify each release's exact sources, licenses and notices. A link to an upstream repository alone does not discharge a corresponding-source obligation.

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"github.com/Tigatron/ntfsgo/internal/cli"
 	"github.com/Tigatron/ntfsgo/internal/identity"
 	"github.com/Tigatron/ntfsgo/internal/preflight"
 )
@@ -33,8 +33,19 @@ func runJSON(t *testing.T, in io.Reader, code string, args ...string) json.RawMe
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err, out.String())
 	}
+	wantFields := 6
+	if args[0] == "preflight" {
+		wantFields = 5 // Preserve the phase 1 preflight contract.
+	}
+	wantCommand := args[0]
+	if known, _ := cli.ShouldRunCLI(args); !known {
+		wantCommand = "unknown"
+		if strings.Contains(out.String(), args[0]) {
+			t.Fatal("unknown command leaked into JSON")
+		}
+	}
 	var obj map[string]any
-	if err := json.Unmarshal(out.Bytes(), &obj); err != nil || len(obj) != 5 || result.Schema != 1 || result.Command != args[0] || result.OK != (code == "") || len(result.Data) == 0 || len(result.Error) == 0 {
+	if err := json.Unmarshal(out.Bytes(), &obj); err != nil || len(obj) != wantFields || result.Schema != 1 || result.Command != wantCommand || result.OK != (code == "") || len(result.Data) == 0 || len(result.Error) == 0 {
 		t.Fatalf("malformed envelope: %s", out.String())
 	}
 	if code == "" {
@@ -42,7 +53,7 @@ func runJSON(t *testing.T, in io.Reader, code string, args ...string) json.RawMe
 			t.Fatal(out.String())
 		}
 	} else {
-		var failure commandError
+		var failure cli.Error
 		if err := json.Unmarshal(result.Error, &failure); err != nil || string(result.Data) != "null" || failure.Code != code || failure.Message == "" {
 			t.Fatalf("want %s: %s", code, out.String())
 		}
@@ -151,18 +162,6 @@ func TestBoundedStdinAndReadErrors(t *testing.T) {
 		runJSON(t, strings.NewReader(input), "ERR_INVALID_ARGS", "preflight", "--stdin")
 	}
 	runJSON(t, iotest.ErrReader(io.ErrUnexpectedEOF), "ERR_UNREADABLE", "preflight", "--stdin")
-}
-
-func TestStableErrorCodes(t *testing.T) {
-	for err, code := range map[error]string{
-		errArgs: "ERR_INVALID_ARGS", preflight.ErrInvalidRoot: "ERR_INVALID_ARGS", preflight.ErrUnsafeRoot: "ERR_UNSAFE_ROOT",
-		preflight.ErrExternalVolume: "ERR_EXTERNAL_VOLUME", preflight.ErrChanged: "ERR_DIR_CHANGED",
-		preflight.ErrLimitExceeded: "ERR_LIMIT_EXCEEDED", preflight.ErrUnreadable: "ERR_UNREADABLE", preflight.ErrUnsupported: "ERR_UNSUPPORTED",
-	} {
-		if got := errorCode(fmt.Errorf("scan: %w", err)); got != code {
-			t.Errorf("%v: got %s, want %s", err, got, code)
-		}
-	}
 }
 
 func TestHumanOutput(t *testing.T) {

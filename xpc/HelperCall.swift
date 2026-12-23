@@ -29,7 +29,8 @@ private final class Reply: @unchecked Sendable {
 }
 
 extension Bridge {
-    static func authorizeAndCall(_ request: Request, operation: PrivilegedOperation) -> Response {
+    static func authorizeAndCall(_ request: Request, operation: PrivilegedOperation,
+                                 send: (Data) -> Response) -> Response {
         var created: AuthorizationRef?
         guard AuthorizationCreate(nil, nil, [], &created) == errAuthorizationSuccess, let ref = created else {
             return .authRequired
@@ -65,7 +66,7 @@ extension Bridge {
         guard activeSession() else { return .authRequired }
         var external = AuthorizationExternalForm()
         guard AuthorizationMakeExternalForm(ref, &external) == errAuthorizationSuccess else { return .authRequired }
-        return helperCall(request, authorization: withUnsafeBytes(of: &external) { Data($0) })
+        return send(withUnsafeBytes(of: &external) { Data($0) })
     }
 
     private static func acquire(_ name: String, on ref: AuthorizationRef, interactive: Bool = true) -> Response? {
@@ -152,7 +153,7 @@ extension Bridge {
             return .failure(code, "Could not update the command-line tool.", data: .init(conflictType: conflict))
         }
         guard error == nil, let data else { return .failure("ERR_HELPER_REJECTED", "The helper rejected the operation.") }
-        if action == "exit-helper", data.isEmpty { return .success() }
+        if action == "exit-helper", data.isEmpty { return .success(.init(exitCode: 0)) }
         guard let result = try? JSONDecoder().decode(CommandResult.self, from: data) else { return .unavailable }
         if action == "security-status", result.exitCode == 0 {
             return .success(.init(security: SecurityStatusParser.parse(result.output) ?? .unknown))

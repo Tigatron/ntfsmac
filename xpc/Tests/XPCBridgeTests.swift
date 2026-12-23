@@ -159,6 +159,145 @@ private final class LocalHelper: NSObject, NSXPCListenerDelegate {
         #expect(locked.error?.code == "ERR_AUTH_REQUIRED")
     }
 
+    @Test func mountRechecksTheSameMediaAfterAuthorization() {
+        let expected = "01234567-89AB-CDEF-0123-456789ABCDEF"
+        for readOnly in [true, false] {
+            for outcome in ["invalid", "replaced", "removed", "same"] {
+                let input = Data(#"{"action":"mount","device":"disk91s1","read_only":\#(readOnly),"expected_token":"\#(expected)"}"#.utf8)
+                var steps: [String] = []
+                let result = Bridge.handle(input, session: { true }, confirm: { _ in
+                    steps.append("confirm")
+                    return true
+                }, checkMedia: { device, token, write in
+                    steps.append("check")
+                    #expect(device == "disk91s1" && token == expected && write == !readOnly)
+                    if outcome == "invalid" { return false }
+                    let live = steps.contains("authorize") && outcome == "replaced" ? UUID().uuidString : expected
+                    return live == token && !(steps.contains("authorize") && outcome == "removed")
+                }, authorize: { _, operation, send in
+                    steps.append("authorize")
+                    #expect(operation == .mount)
+                    return send(Data([42]))
+                }, send: { _, grant in
+                    steps.append("send")
+                    #expect(grant == Data([42]))
+                    return .success()
+                })
+                var want = ["check"]
+                if outcome != "invalid" { want += ["confirm", "authorize", "check"] }
+                if outcome == "same" { want.append("send") }
+                #expect(steps == want)
+                #expect(result.ok == (outcome == "same"))
+                if !result.ok { #expect(result.error?.code == "ERR_MEDIA_CHANGED") }
+            }
+        }
+    }
+
+    @Test func disablingConfirmationStillChecksMedia() {
+        let input = Data(#"{"action":"mount","device":"disk91s1","expected_token":"session","confirm_target":false}"#.utf8)
+        var checks = 0
+        let result = Bridge.handle(input, session: { true }, confirm: { _ in false }, checkMedia: { _, _, write in
+            checks += 1
+            #expect(!write)
+            return checks == 1
+        }, authorize: { _, _, send in send(Data()) }, send: { _, _ in
+            Issue.record("Replaced media reached the helper")
+            return .success()
+        })
+        #expect(checks == 2 && result.error?.code == "ERR_MEDIA_CHANGED")
+    }
+
+    @Test func mountRechecksPhysicalAndWritableMediaWithUnchangedToken() {
+        let input = Data(#"{"action":"mount","device":"disk91s1","expected_token":"session","read_only":false}"#.utf8)
+        for change in ["WritableMedia", "VirtualOrPhysical"] {
+            var child: [String: Any] = ["DeviceIdentifier": "disk91s1", "WholeDisk": false, "Internal": false,
+                                        "PartitionMapPartition": true, "ParentWholeDisk": "disk91", "Content": "Windows_NTFS",
+                                        "FilesystemType": "ntfs", "WritableMedia": true]
+            let parent: [String: Any] = ["DeviceIdentifier": "disk91", "WholeDisk": true, "VirtualOrPhysical": "Physical",
+                                         "Content": "FDisk_partition_scheme", "Internal": false, "WritableMedia": true]
+            var checks = 0
+            let result = Bridge.handle(input, session: { true }, confirm: { _ in true }, checkMedia: { device, token, write in
+                checks += 1
+                #expect(token == "session" && write)
+                return MediaSession.accepts(device, child: child, parent: parent, write: write)
+            }, token: { _ in "session" }, authorize: { _, _, send in
+                if change == "WritableMedia" { child[change] = false } else { child[change] = "Virtual" }
+                return send(Data())
+            }, send: { _, _ in
+                Issue.record("Unsafe media reached the helper")
+                return .success()
+            })
+            #expect(checks == 2 && result.error?.code == "ERR_MEDIA_CHANGED")
+        }
+    }
+
+    @Test func persistentUUIDMustMatchBeforeAndAfterAuthorization() throws {
+        let expected = UUID().uuidString
+        for key in ["VolumeUUID", "DiskUUID"] {
+            for outcome in ["invalid", "changed", "missing", "same"] {
+                var request = ["action": "mount", "device": "disk91s1", "expected_uuid": expected.lowercased()]
+                if key == "DiskUUID" { request["expected_token"] = "session" }
+                let input = try JSONSerialization.data(withJSONObject: request)
+                var steps: [String] = []
+                let result = Bridge.handle(input, session: { true }, confirm: { _ in
+                    steps.append("confirm")
+                    return true
+                }, checkMedia: { _, _, _ in
+                    steps.append("token")
+                    return true
+                }, info: { device in
+                    #expect(device == "disk91s1")
+                    steps.append("uuid")
+                    let after = steps.contains("authorize")
+                    if after && outcome == "missing" { return nil }
+                    let mismatch = outcome == "invalid" || (after && outcome == "changed")
+                    return ["DeviceIdentifier": device, key: mismatch ? UUID().uuidString : expected]
+                }, authorize: { _, _, send in
+                    steps.append("authorize")
+                    return send(Data())
+                }, send: { _, _ in
+                    steps.append("send")
+                    return .success()
+                })
+                let checks = key == "DiskUUID" ? ["token", "uuid"] : ["uuid"]
+                var want = checks
+                if outcome != "invalid" { want += ["confirm", "authorize"] + checks }
+                if outcome == "same" { want.append("send") }
+                #expect(steps == want)
+                #expect(result.ok == (outcome == "same"))
+                if !result.ok { #expect(result.error?.code == "ERR_MEDIA_CHANGED") }
+            }
+        }
+    }
+
+    @Test func mountWithoutSessionTokenSkipsMediaCheck() {
+        let input = Data(#"{"action":"mount","device":"disk91","expected_token":"","confirm_target":false}"#.utf8)
+        let result = Bridge.handle(input, session: { true }, confirm: { _ in false },
+                                   checkMedia: { _, _, _ in false }, token: { _ in nil },
+                                   authorize: { _, _, send in send(Data()) }, send: { _, _ in .success() })
+        #expect(result.ok)
+    }
+
+    @Test func recoveryKeyIsOneBoundedUTF8Line() throws {
+        for key in ["", "a\r\nb", "a\rb", "a\nb", "a\0b", String(repeating: "密", count: 86)] {
+            let input = try JSONSerialization.data(withJSONObject: ["action": "mount", "device": "disk91", "recovery_key": key])
+            let response = Bridge.handle(input, session: { true }, confirm: { _ in
+                Issue.record("Invalid key reached confirmation")
+                return false
+            })
+            #expect(response.error?.code == "ERR_INVALID_REQUEST")
+        }
+        let key = String(repeating: "密", count: 85) + "a"
+        let input = try JSONSerialization.data(withJSONObject: ["action": "mount", "device": "disk91", "recovery_key": key])
+        let response = Bridge.handle(input, session: { true }, confirm: { _ in false })
+        #expect(response.error?.code == "ERR_AUTH_CANCELLED")
+    }
+
+    @Test func exitHelperAcknowledgementHasAnExplicitExitCode() {
+        let response = Bridge.commandResponse("exit-helper", data: Data(), error: nil)
+        #expect(response.ok && response.data?.exitCode == 0)
+    }
+
     @Test func rejectsMalformedInputsBeforeShowingConfirmation() {
         for input in [#"{"action":"mount","device":"disk1\n"}"#,
                       #"{"action":"mount","device":"disk44","source":"shell"}"#,

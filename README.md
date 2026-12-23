@@ -4,7 +4,32 @@
 
 NTFSGo gives Apple Silicon Macs read/write access to NTFS without a kernel extension or changes to System Integrity Protection. [anylinuxfs](https://github.com/nohajc/anylinuxfs) runs `ntfs-3g` in a small Linux VM. macOS mounts its export over a private vmnet bridge using soft NFS. The current desktop interface is a SwiftUI menu-bar app.
 
-**Development status** — Phase 2 adds the Swift XPC bridge, shared progress and Go Core contracts. The SwiftUI client still ships during the transition. There is no published NTFSGo installer or Homebrew tap documented here. The shell mount dispatcher and the Go preflight command are separate entry points during this phase.
+**Development status** — Phase 3 adds a Go CLI and a shared external volume scanner. The SwiftUI client and staged shell runtime remain in place until the MyGo desktop integration. There is no published NTFSGo installer or Homebrew tap documented here.
+
+## Go CLI
+
+Use `ntfsgo help` for all ten commands. The app entry point accepts `--cli` before a command. A standalone development build supports read-only checks and planning outside the app bundle.
+
+```sh
+ntfsgo list --json
+ntfsgo status disk4s1 --json
+ntfsgo diagnose --json
+ntfsgo mount disk4s1 --dry-run --json
+ntfsgo config get --json
+ntfsgo shim status --json
+```
+
+`list` reports external NTFS, BitLocker and ext volumes. `status` without a device shows managed volumes and recent operations. An unavailable security probe yields `security: null`. In-flight progress expires after six minutes and terminal records remain visible for 30 seconds.
+
+`mount` defaults to read-only and `ntfs-3g`. Use `--uuid` with a persistent `VolumeUUID` or `DiskUUID` from a fresh listing. A `MediaSession` identifies the current attachment only and is checked automatically. Media verified through the parent disk also needs a live connection token, even when the slice has a persistent UUID. Missing identity blocks mounting, including planning. The standalone CLI can read MBR connection IDs from the I/O Registry. The bundled bridge rechecks the requested identity before and after administrator approval. Supply BitLocker credentials only through `--bitlocker-credential-stdin` as one UTF-8 line of up to 256 bytes from a pipe.
+
+`unmount` accepts a device or an exact managed path under `/Volumes/`. Native and third-party mounts return `ERR_NOT_MANAGED` in every mode. Use `diskutil unmount` or eject them in Finder. Conflicting, nested or canonically equivalent mount entries return `ERR_MEDIA_CHANGED`. An IP-based guest export requires a matching live `anylinuxfs status` session at the exact path.
+
+`--idempotent` succeeds without authorization or a success audit when a managed mount already has the requested mode or the unmount target is already unmounted. Other attempts to mount an already managed volume return `ERR_ALREADY_MOUNTED`. `--dry-run` skips credential input, authorization and auditing. When approval would be needed, `--no-auth-prompt` returns `ERR_AUTH_REQUIRED` without opening a dialog. Privileged requests require the bundled bridge and fresh administrator approval.
+
+`--json` writes one schema 1 result with `ok`, `command`, `op_id`, `data` and `error`. `preflight` keeps its original five-field envelope without `op_id`. For `mount` and `unmount`, `--jsonl` emits stage events followed by a result with the same operation ID. Treat only the final result as authoritative. Errors include a stable code, message, retryability and hint. Device listings and preflight reports can contain private names. Use `diagnose` for a redacted summary.
+
+`config get [key]` and `config set <key> <value>` accept `allow_cli_mutations`, `confirm_cli_mutations`, `cli_default_read_only`, `preserve_private_relay` (`true` or `false`) and `default_fs_driver` (`ntfs-3g` or `ntfs3`). Disabling CLI mutations leaves queries and configuration available. Disabling confirmation skips the target review only. Administrator approval is still required.
 
 ## Check names before copying
 
@@ -63,7 +88,7 @@ bats tests/build/unicode-paths.bats tests/cli/unicode-paths.bats tests/cli/nfs-t
 | --- | --- | --- |
 | 1 | Completed | Independent identity, inherited Unicode fixes and dual-mode Go Core name checks |
 | 2 | Implemented | Share the verified runtime through the helper, a one-shot XPC bridge and Go Core contracts |
-| 3 | Planned | Give agents a CLI with predictable output and errors |
+| 3 | Implemented | Share disk discovery and provide an agent CLI with JSON results and JSONL progress |
 | 4 | Planned | Replace the SwiftUI menu bar with a MyGo desktop client using the same Go Core |
 
 ## Troubleshooting

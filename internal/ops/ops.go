@@ -37,6 +37,28 @@ var opID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 func ValidID(id string) bool { return opID.MatchString(id) }
 
+func (r Record) Finished() bool { return r.Phase == "done" || r.Phase == "failed" }
+
+// Recent bounds stale progress by the bridge's mutation timeout. Leave the
+// terminal state visible for a short refresh window after a helper reply.
+func (r Record) Recent(now time.Time) bool {
+	_, ok := r.RecentUpdate(now)
+	return ok
+}
+
+// RecentUpdate returns the parsed update time and whether the record is still visible.
+func (r Record) RecentUpdate(now time.Time) (time.Time, bool) {
+	updated, err := time.Parse(time.RFC3339Nano, r.UpdatedAt)
+	if err != nil || updated.After(now) {
+		return time.Time{}, false
+	}
+	limit := 6 * time.Minute
+	if r.Finished() {
+		limit = 30 * time.Second
+	}
+	return updated, now.Sub(updated) <= limit
+}
+
 func (r Record) valid(device string) bool {
 	if r.Schema != 1 || !ValidID(r.OpID) || device != r.Device || r.PID != nil && *r.PID < 0 ||
 		(r.Source != "gui" && r.Source != "cli") || (r.Action != "mount" && r.Action != "unmount") ||

@@ -22,6 +22,11 @@ public func validateDevice(_ device: String) -> Bool {
     return precompiledDeviceRegex.firstMatch(in: device, options: [], range: range)?.range == range
 }
 
+/// The bridge and helper both enforce the backend's one-line stdin contract.
+public func isValidRecoveryKey(_ recoveryKey: String) -> Bool {
+    (1...256).contains(recoveryKey.utf8.count) && !recoveryKey.utf8.contains { $0 == 0x0D || $0 == 0x0A || $0 == 0x00 }
+}
+
 /// Shared `/Volumes/`-rooted path shape check: non-traversal, and — security review finding
 /// (2026-07-13, CRITICAL, originally scoped to `mount`'s `mountPoint` only) — no shell
 /// metacharacters, since the vendored `anylinuxfs::cmd_mount::mount()` splices this unescaped
@@ -32,10 +37,17 @@ public func validateDevice(_ device: String) -> Bool {
 /// doesn't have the same unescaped-splice shape as mount's. Shared here so the two validators
 /// can't drift apart again.
 private func isValidVolumesPath(_ path: String) -> Bool {
-    guard path.hasPrefix("/Volumes/"), !path.contains(".."),
-          path.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return false }
+    // Foundation includes the emoji joiner in controlCharacters. Keep the
+    // original path bytes and reject all other controls and format characters.
+    let controls = CharacterSet.controlCharacters.union(.newlines).subtracting(CharacterSet(charactersIn: "\u{200D}"))
+    let prefix = "/Volumes/".utf8
+    let hasDotDot = zip(path.utf8, path.utf8.dropFirst()).contains { $0 == 0x2E && $1 == 0x2E }
+    guard path.utf8.count < 1023, path.utf8.starts(with: prefix), !hasDotDot,
+          !path.unicodeScalars.contains(where: { controls.contains($0) }) else { return false }
+    let segments = path.utf8.dropFirst(prefix.count).split(separator: 0x2F, omittingEmptySubsequences: false)
+    guard segments.allSatisfy({ !$0.isEmpty && !$0.elementsEqual(".".utf8) }) else { return false }
     let forbidden = CharacterSet(charactersIn: "\"'`$\\;\n\r&|<>(){}*?~")
-    return path.rangeOfCharacter(from: forbidden) == nil
+    return !path.unicodeScalars.contains(where: { forbidden.contains($0) })
 }
 
 /// `anylinuxfs unmount` (and our `cli/commands/unmount.sh` wrapper) accepts either a bare
@@ -719,8 +731,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(nil, "rejected: mountPoint \"\(mountPoint)\" is not a valid /Volumes/ path")
             return
         }
-        if let recoveryKey, recoveryKey.isEmpty || recoveryKey.utf8.count > 256 || recoveryKey.utf8.contains(0)
-            || recoveryKey.contains("\n") || recoveryKey.contains("\r") {
+        if let recoveryKey, !isValidRecoveryKey(recoveryKey) {
             reply(nil, "rejected: invalid BitLocker password or recovery key")
             return
         }
