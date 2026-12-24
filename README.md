@@ -8,7 +8,7 @@ NTFSGo gives Apple Silicon Macs read/write access to NTFS without a kernel exten
 
 Open NTFSGo.app and choose **系统与诊断** (⌘3) for first-time helper installation and runtime setup. **磁盘** (⌘1) shows external disks, their access mode and any CLI operation in progress. A native read-only NTFS volume can be mounted through NTFSGo. Only managed volumes can be safely unmounted here. **文件名预检** (⌘2) checks pasted names or a selected directory without changing files. Use **设置** (⌘,) for defaults and the optional CLI command.
 
-Close the window with ⌘W to keep the menu bar icon available. Click it for volume status, Finder, safe unmount and shortcuts to the main window. Right-click for the app menu. Use ⌘R to refresh and ⌘Q to quit.
+Close the window with ⌘W to keep the menu bar icon available. Click the icon to check volume status, open Finder, mount read-only or confirm a safe unmount. Click a volume row to inspect it in the workbench. Right-click an eligible volume to request a read/write mount with confirmation. BitLocker unlocks stay in the workbench. Right-click the menu bar icon for the app menu. Use ⌘R to refresh, Esc to dismiss the popover and ⌘Q to quit.
 
 Run `NTFSGo --demo` for three simulated disks and CLI progress with in-memory settings. It leaves devices and the clipboard alone. Add `--inspect` to print a redacted summary and exit without opening a window.
 

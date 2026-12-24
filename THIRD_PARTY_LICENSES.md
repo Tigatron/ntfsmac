@@ -32,6 +32,7 @@ Go dependencies can be linked into the binaries that use them. Include the licen
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | [BSD-3-Clause](https://go.googlesource.com/sys/+/refs/heads/master/LICENSE) | Operating system interfaces for Go Core |
 | [howett.net/plist](https://pkg.go.dev/howett.net/plist@v1.0.1) | [BSD-2-Clause](https://github.com/DHowett/go-plist/blob/v1.0.1/LICENSE) | Decode diskutil property lists in Go Core |
 | [github.com/egoist/mygo v1.0.0-beta.15](https://github.com/egoist/mygo/tree/v1.0.0-beta.15) | MIT | Embedded desktop, tray and native window integration |
+| [github.com/go-text/typesetting v0.3.5](https://github.com/go-text/typesetting/tree/v0.3.5) | [Unlicense OR BSD-3-Clause](https://github.com/go-text/typesetting/blob/v0.3.5/LICENSE) | Unicode text segmentation through MyGo UI |
 | [github.com/ebitengine/purego v0.11.1](https://github.com/ebitengine/purego/tree/v0.11.1) | Apache-2.0 | Native calls through MyGo |
 | [github.com/cloudflare/circl v1.6.2](https://github.com/cloudflare/circl/tree/v1.6.2) | BSD-3-Clause | Transitive MyGo dependency |
 | [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto), [x/image](https://pkg.go.dev/golang.org/x/image) | BSD-3-Clause | Transitive Go modules pinned in `go.mod` |
