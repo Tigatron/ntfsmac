@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -493,6 +494,38 @@ func TestDemoIsolationAndPreflight(t *testing.T) {
 	wg.Wait()
 }
 
+func TestPreflightPickedInventory(t *testing.T) {
+	if runtime.GOOS != "darwin" || os.Geteuid() == 0 {
+		t.Skip("directory scans require a non-root macOS user")
+	}
+	// Resolve the fixture's /var alias only. The directory walker must still
+	// reject symlink components supplied by a caller.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"notes.txt", "what?.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := t.Context()
+	d := &Desktop{pickDir: func() ([]string, error) { return []string{dir}, nil }}
+	r, err := d.PreflightPickDir(ctx)
+	if err != nil || r.Example || r.Summary.Scanned != 2 || len(r.Rows) != 2 || r.Summary.Regular != 1 {
+		t.Fatalf("picked inventory %+v %v", r.Summary, err)
+	}
+	d.pickDir = func() ([]string, error) { return nil, nil }
+	if cancelled, err := d.PreflightPickDir(ctx); err != nil || cancelled.Format != "" {
+		t.Fatal("picker cancellation replaced report")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := d.PreflightDir(cancelled, dir); err != context.Canceled {
+		t.Fatal("cancelled scan started", err)
+	}
+}
+
 func TestDemoUsesPublishedMountPhases(t *testing.T) {
 	sample := examples()
 	sample.syncing = true
@@ -547,7 +580,7 @@ func TestSnapshotOmitsRawMediaIdentities(t *testing.T) {
 			}
 			for _, secret := range []string{uuid, connection, `"uuid"`, `"sessionToken"`, `"session_token"`} {
 				if strings.Contains(string(payload), secret) {
-					t.Fatal("raw identity escaped into WebView JSON")
+					t.Fatal("raw identity escaped into the desktop snapshot")
 				}
 			}
 			var snapshot struct{ Drives []map[string]any }

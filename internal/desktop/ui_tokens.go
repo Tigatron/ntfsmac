@@ -9,8 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Use the effective web/tokens.css values, including the stronger ink-3
-// overrides in desktop.css. The 004 concentric radii are in logical points.
+// Desktop palette with increased contrast for tertiary labels.
+// The 004 concentric radii are in logical points.
 const (
 	rWindow     = 20
 	rCard       = 12
@@ -72,7 +72,7 @@ func inset(y, blur, spread float32, c s.Color) s.BoxShadow {
 }
 
 func gradient(top, bottom string) s.Attr {
-	// WebKit repeats the padding-box gradient underneath the translucent
+	// Repeat the padding-box gradient underneath the translucent
 	// border. Keep one physical pair of pixels at each edge at 2x for both
 	// 30 and 34 pt keycaps, with the inset highlights just inside the rim.
 	const rim = 1.0 / 32

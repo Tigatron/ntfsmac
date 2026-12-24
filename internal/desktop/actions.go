@@ -73,6 +73,12 @@ func (d *Desktop) mutate(action, device, mode string, call func(xpc.MutationOpti
 }
 
 func (d *Desktop) Act(ctx context.Context, id, token, action, recoveryKey string) (ActionResult, error) {
+	return d.act(ctx, id, token, action, recoveryKey, nil)
+}
+
+// A window can request the revalidated path and decide whether to copy it
+// on its UI thread. Other callers copy immediately as part of the action.
+func (d *Desktop) act(ctx context.Context, id, token, action, recoveryKey string, copyPath *string) (ActionResult, error) {
 	d.actMu.Lock()
 	defer d.actMu.Unlock()
 	if !slices.Contains(actions, action) || !volume.ValidDevice(id) || token == "" {
@@ -102,6 +108,10 @@ func (d *Desktop) Act(ctx context.Context, id, token, action, recoveryKey string
 	}
 	switch action {
 	case "copy":
+		if copyPath != nil {
+			*copyPath = v.MountPoint
+			return ActionResult{}, nil
+		}
 		message, err := d.CopyText(ctx, v.MountPoint)
 		return ActionResult{message}, err
 	case "reveal":
@@ -244,7 +254,7 @@ func (d *Desktop) shim(ctx context.Context, install, backup bool) (ShimActionRes
 		}
 		return d.client.UninstallCLIShim(ctx, backup, opts)
 	})
-	// MyGo rejects the promise (discarding the result) on a non-nil error.
+	// Return the conflict kind so the workbench can request explicit consent.
 	if r.Code == "ERR_SHIM_CONFLICT" {
 		return r, nil
 	}

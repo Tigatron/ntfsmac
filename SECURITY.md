@@ -10,7 +10,9 @@ Report any way to bypass authorization or caller verification, execute user-cont
 
 ## Desktop boundary
 
-The menu bar popover renders with native MyGo controls and delegates BitLocker unlocks to the workbench. Only the workbench uses an ephemeral WebView. It loads embedded files and restricts navigation to the local MyGo workbench page. Popups, developer tools and external resources are disabled. Render labels, paths, names and errors as text. Disk actions accept a device ID, snapshot token, allowlisted verb and, for a BitLocker mount, a one-use credential. The WebView receives the identity type, verification flags and an opaque snapshot token. Raw volume UUIDs, disk UUIDs and attachment tokens stay on the native side. Go scans again and resolves the token before acting. Finder and clipboard actions use the observed mount point. Native mounts cannot be unmounted through this interface.
+The workbench and menu bar popover use native `mygo/ui` GPU controls written in Go. Neither UI runs WebKit or Node.js. The controllers exchange navigation and refresh requests directly and render labels, paths, names and errors as text. The tray delegates BitLocker unlocks to the workbench. Its masked input disables the input method and clears the field on submission, dismissal, window hiding or loss of the target device.
+
+Disk actions accept a device ID, snapshot token, allowlisted verb and, for a BitLocker mount, a one-use credential. The controls receive the identity type, verification flags and an opaque snapshot token. Raw volume UUIDs, disk UUIDs and attachment tokens stay in the volume and bridge layers. Go scans again and resolves the token before acting. Finder and clipboard actions use the observed mount point. Native mounts cannot be unmounted through this interface.
 
 Production requests use only the sibling `Contents/MacOS/ntfsgo-xpc` bridge. It rechecks supplied media identity around authorization. A managed mode change requires another scan between unmount and mount. `--demo` uses simulated state and has no system clipboard, directory picker or drive reader.
 

@@ -21,6 +21,59 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type windowCommand struct{ Tab, Device string }
+
+func TestTrayMountedBitLockerWorkspaceOnly(t *testing.T) {
+	for _, access := range []string{"ro", "rw"} {
+		t.Run(access, func(t *testing.T) {
+			d := newDesktop(true)
+			d.sample.drives = d.sample.drives[:1]
+			v := &d.sample.drives[0]
+			v.Format, v.Access, v.ID, v.Name = "BitLocker", access, "disk82s1", "保险箱"
+			var targets []windowCommand
+			d.showMain = func(tab, id string) { targets = append(targets, windowCommand{tab, id}) }
+			snap := d.Refresh(t.Context())
+			row := snap.Drives[0]
+			row.Actions = []string{"reveal", "unmount", "mount", "mountReadOnly", "copy"}
+			snap.Drives[0] = row
+			c, tt := trayTester(t, d, snap)
+			for _, label := range []string{"在访达中打开", "安全卸载", "只读挂载", "读写挂载…"} {
+				if _, ok := tt.Find(label); ok {
+					t.Fatalf("unexpected BitLocker tray action %s", label)
+				}
+			}
+			if err := tt.RightClick(v.Name); err != nil || len(tt.Menu()) != 0 {
+				t.Fatalf("menu %v, %v", tt.Menu(), err)
+			}
+			trayClick(t, tt, v.Name)
+			if err := tt.Focus(v.Name); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyEnter)
+			// The right-hand action has the same caption as the header button.
+			r, _ := tt.Find(v.Name)
+			tt.ClickAt(ui.Point{X: r.X + r.W - 40, Y: r.Y + 30})
+			if len(targets) != 3 {
+				t.Fatalf("targets %v", targets)
+			}
+			for _, target := range targets {
+				if target != (windowCommand{"drives", v.ID}) {
+					t.Fatal(target)
+				}
+			}
+			for _, action := range row.Actions {
+				c.act(row, action)
+				if c.pending.Peek().device != "" {
+					t.Fatalf("dispatched %s", action)
+				}
+			}
+			if !d.Refresh(t.Context()).Drives[0].Managed {
+				t.Fatal("tray unmounted BitLocker")
+			}
+		})
+	}
+}
+
 func trayTester(t *testing.T, d *Desktop, snap Snapshot) (*trayController, *ui.Tester) {
 	t.Helper()
 	if !d.pinned {
@@ -77,26 +130,33 @@ func TestNativeTrayThemes(t *testing.T) {
 					t.Errorf("row %q: %+v", name, r)
 				}
 			}
-			if path := os.Getenv("NTFSGO_DUMP_NATIVE_PNG"); path != "" {
-				if filepath.Clean(path) != "/tmp/ntfsgo-ui-native" {
-					t.Fatal("export only to /tmp/ntfsgo-ui-native")
-				}
-				if err := os.MkdirAll(path, 0700); err != nil {
-					t.Fatal(err)
-				}
-				file, err := os.Create(filepath.Join(path, "tray-"+theme+".png"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := png.Encode(file, img); err != nil {
-					_ = file.Close()
-					t.Fatal(err)
-				}
-				if err := file.Close(); err != nil {
-					t.Fatal(err)
-				}
-			}
+			dumpNativePNG(t, "tray-"+theme, img)
 		})
+	}
+}
+
+func dumpNativePNG(t *testing.T, scene string, img *image.RGBA) {
+	t.Helper()
+	path := os.Getenv("NTFSGO_DUMP_NATIVE_PNG")
+	if path == "" {
+		return
+	}
+	if filepath.Clean(path) != "/tmp/ntfsgo-ui-native" {
+		t.Fatal("export only to /tmp/ntfsgo-ui-native")
+	}
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Create(filepath.Join(path, scene+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, img); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -500,7 +560,12 @@ func TestNativeControls(t *testing.T) {
 		})
 	}, 520, 320)
 	defer tt.Close()
-	trayText(t, tt, "常规", "已用 642.4 GB", "可用 357.6 GB", "64.2%", "尚未取得可用空间。")
+	trayText(t, tt, "常规", "已用", "642.4 GB", "可用", "357.6 GB", "64.2%", "尚未取得可用空间。")
+	for _, total := range []string{"已用 642.4 GB", "可用 357.6 GB"} {
+		if _, ok := tt.AccessByRole(ui.RoleGroup, total); !ok {
+			t.Errorf("missing capacity group %q", total)
+		}
+	}
 	switchNode, ok := tt.AccessByRole(ui.RoleSwitch, "目标核对")
 	if !ok || switchNode.Bounds.W != 38 || switchNode.Bounds.H != 22 {
 		t.Fatalf("switch bounds %+v", switchNode.Bounds)

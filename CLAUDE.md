@@ -13,7 +13,7 @@ NTFSGo is one product for Apple Silicon Macs running macOS 13 or later. A Linux 
 3. Phase 3 provides an agent-friendly CLI using Go Core.
 4. Phase 4 embeds the MyGo desktop in `NTFSGo`. Keep scanning, identity checks, preflight, configuration, audit, shim inspection and progress in the shared Go packages.
 
-Serve `internal/desktop/web/` as embedded ES modules and CSS. Use the injected MyGo API with offline pages, disabled developer tools and text-only rendering of untrusted values. Keep the project free of Node.js build steps. The Go clients share the verified runtime through `internal/xpc`. Never remove another product's files, import standalone anylinuxfs state, or send update requests to the upstream project.
+Build the workbench and tray in pure Go with GPU-rendered `mygo/ui` controls. Attach each controller's native view as window content and post background results to its own UI context. Render untrusted values as text. Keep both interfaces independent of WebKit and Node.js. The Go clients share the verified runtime through `internal/xpc`. Never remove another product's files, import standalone anylinuxfs state, or send update requests to the upstream project.
 
 | Resource | Value |
 | --- | --- |

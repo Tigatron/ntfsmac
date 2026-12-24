@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -22,20 +21,16 @@ type trayAction struct{ device, verb string }
 // All controller state belongs to the UI thread. Workers only call Desktop
 // with immutable arguments and return their results through Context.Post.
 type trayController struct {
-	ctx                context.Context
-	d                  *Desktop
-	snapshot           *ui.Signal[*Snapshot]
-	toast              *ui.Signal[toastMessage]
-	cancelToast        func()
-	confirm            *ui.Signal[bool]
-	pending            *ui.Signal[trayAction]
-	refreshing, repeat bool
-	motions            map[string]*loaderMotion
+	nativeWindow
+	confirm *ui.Signal[bool]
+	pending *ui.Signal[trayAction]
+	motions map[string]*loaderMotion
 }
 
 func newTrayController(ctx context.Context, d *Desktop) *trayController {
-	return &trayController{ctx: ctx, d: d, snapshot: ui.NewSignal[*Snapshot](nil),
-		toast: ui.NewSignal(toastMessage{}), pending: ui.NewSignal(trayAction{})}
+	c := &trayController{nativeWindow: newNativeWindow(ctx, d), pending: ui.NewSignal(trayAction{})}
+	c.accept = func(snap Snapshot, _ bool) { c.apply(snap) }
+	return c
 }
 
 func (c *trayController) View() *ui.Content { return ui.View(c.render) }
@@ -55,57 +50,12 @@ func (c *trayController) apply(snapshot Snapshot) {
 	c.snapshot.Set(&snapshot)
 }
 
-// Coalesce watch bursts and menu clicks. Keep the trailing scan, including
-// one requested by a mutation that completed during the current scan.
-func (c *trayController) refresh() {
-	if c.ctx.Err() != nil {
-		return
-	}
-	if c.refreshing {
-		c.repeat = true
-		return
-	}
-	c.refreshing = true
-	window := ui.Current()
-	go func() {
-		snapshot := c.d.Refresh(c.ctx)
-		window.Post(func() {
-			c.refreshing = false
-			if c.ctx.Err() != nil {
-				return
-			}
-			c.apply(snapshot)
-			if c.repeat {
-				c.repeat = false
-				c.refresh()
-			}
-		})
-	}()
-}
-
-func (c *trayController) notify(text string, failed bool) {
-	if text == "" {
-		return
-	}
-	if c.cancelToast != nil {
-		c.cancelToast()
-	}
-	c.toast.Set(toastMessage{text, failed})
-	window := ui.Current()
-	window.Announce(text)
-	duration := 2300 * time.Millisecond
-	if failed {
-		duration = 5200 * time.Millisecond
-	}
-	c.cancelToast = window.After(duration, func() { c.toast.Set(toastMessage{}) })
-}
-
 func (c *trayController) act(d DriveView, action string) {
 	if c.pending.Peek().device != "" {
 		c.notify(busy.Error(), true)
 		return
 	}
-	if c.ctx.Err() != nil || !slices.Contains(d.Actions, action) {
+	if c.disposed || c.ctx.Err() != nil || d.Format == "BitLocker" || !slices.Contains(d.Actions, action) {
 		return
 	}
 	c.pending.Set(trayAction{d.ID, action})
@@ -113,7 +63,7 @@ func (c *trayController) act(d DriveView, action string) {
 	go func() {
 		result, err := c.d.Act(c.ctx, d.ID, d.Fingerprint, action, "")
 		window.Post(func() {
-			if c.ctx.Err() != nil {
+			if c.disposed || c.ctx.Err() != nil {
 				return
 			}
 			c.pending.Set(trayAction{})
@@ -150,14 +100,15 @@ func (c *trayController) ask(open *ui.Signal[bool]) {
 }
 
 func (c *trayController) render() {
+	ui.OnCleanup(func() { c.disposed = true; c.dismiss(); c.clearToast() })
 	hide := func() { c.dismiss(); c.d.HidePopover(c.ctx) }
 	quit := func() { c.d.QuitApp(c.ctx) }
 	ui.Shortcut(0, ui.KeyEscape, hide)
 	ui.Shortcut(ui.Cmd, ui.KeyW, hide)
 	ui.Shortcut(ui.Cmd, ui.KeyQ, quit)
-	ui.Shortcut(ui.Cmd, ui.KeyR, c.refresh)
-	for key, tab := range map[ui.Key]string{ui.Key1: "drives", ui.Key2: "preflight", ui.Key3: "system", ui.KeyComma: "settings"} {
-		ui.Shortcut(ui.Cmd, key, func() { c.open(tab, "") })
+	ui.Shortcut(ui.Cmd, ui.KeyR, c.rescan)
+	for _, page := range mainPages {
+		ui.Shortcut(ui.Cmd, page.key, func() { c.open(page.id, "") })
 	}
 	nativeRoot(func(t *nativeTokens) {
 		ui.Row().Style(s.Height(52), s.PaddingX(14), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -188,21 +139,26 @@ func (c *trayController) render() {
 		ui.Row().Style(s.Height(51), s.NoShrink(true), s.PaddingX(14), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Background(t.fill),
 			s.BorderWidth(1, 0, 0), s.BorderColor(t.lineStrong)).Children(func() {
 			ui.DynamicOn(func() string { return traySummary(c.snapshot.Get()) }, func(summary string) { nativeLabel(summary, fontDetail, s.Regular, t.ink2, 0) })
-			nativeButton(t, "刷新", buttonOptions{kind: ghost, small: true, iconOnly: true, icon: "refresh"}, c.refresh)
+			nativeButton(t, "刷新", buttonOptions{kind: ghost, small: true, iconOnly: true, icon: "refresh"}, c.rescan)
 			nativeButton(t, "退出", buttonOptions{kind: ghost, small: true, icon: "power"}, quit)
 		})
 		nativeToast(t, c.toast, 12)
 	})
 }
 
-func traySummary(snapshot *Snapshot) string {
-	if snapshot == nil {
-		return ""
-	}
+func shimLabel(snapshot *Snapshot) string {
 	label := map[string]string{"managed": "CLI 已托管", "stale": "CLI 待修复", "conflict": "CLI 入口冲突", "missing": "未安装 CLI"}[snapshot.ShimStatus.State]
 	if label == "" {
 		label = "CLI 状态未知"
 	}
+	return label
+}
+
+func traySummary(snapshot *Snapshot) string {
+	if snapshot == nil {
+		return ""
+	}
+	label := shimLabel(snapshot)
 	if snapshot.Config.ConfirmCLIMutations {
 		return label + " · 目标核对已开启"
 	}
@@ -225,17 +181,14 @@ func (c *trayController) list(t *nativeTokens) {
 		ui.Column().Style(s.Grow(1), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Gap(14)).Children(func() {
 			nativeHardware("off", 164, true)
 			ui.Text("等待接入外置磁盘")
-			nativeButton(t, "重新扫描", buttonOptions{kind: secondary, small: true, icon: "refresh"}, c.refresh)
+			nativeButton(t, "重新扫描", buttonOptions{kind: secondary, small: true, icon: "refresh"}, c.rescan)
 		})
 	})
 }
 
 func driveStatus(t *nativeTokens, d DriveView) (string, s.Color) {
 	if op := d.ActiveOp; op != nil && !op.Finished() {
-		stage := map[string]string{"probing": "探测设备", "booting_vm": "启动 microVM", "mounting_nfs": "挂载 NFS", "securing": "核验网络隔离", "unmounting": "安全卸载"}[op.Phase]
-		if stage == "" {
-			stage = "正在处理…"
-		}
+		stage := phaseLabel(op.Phase)
 		return stage, t.accent
 	}
 	if d.Dirty {
@@ -279,7 +232,7 @@ func (c *trayController) row(t *nativeTokens, d DriveView) {
 				nativeDriveIcon(d.Access, 28)
 			}
 			// The 39 pt copy block and 16 pt meter keep the disk and button
-			// rims on pixel boundaries at 2x, as WebKit snaps the SVG slot.
+			// rims on pixel boundaries at 2x.
 			ui.Column().Style(s.Grow(1), s.Width(0), s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Height(19), s.Gap(6)).Children(func() {
 					nativeDot(ink)
@@ -308,6 +261,15 @@ func (c *trayController) actions(t *nativeTokens, d DriveView, row ui.Element) {
 	working := func(verb string) func() bool {
 		return func() bool { return c.pending.Get() == (trayAction{d.ID, verb}) }
 	}
+	// BitLocker is workbench-only even when it is already mounted.
+	if d.Format == "BitLocker" {
+		label, icon := "打开工作台", "window"
+		if d.Access == "locked" {
+			label, icon = "前往解锁", "lock"
+		}
+		nativeButton(t, label, buttonOptions{kind: secondary, small: true, icon: icon}, func() { c.open("drives", d.ID) })
+		return
+	}
 	if can("reveal") {
 		ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			nativeButton(t, "在访达中打开", buttonOptions{kind: secondary, small: true, iconOnly: true, icon: "folder", busy: working("reveal")}, func() { c.act(d, "reveal") })
@@ -315,8 +277,6 @@ func (c *trayController) actions(t *nativeTokens, d DriveView, row ui.Element) {
 			eject := nativeButton(t, "安全卸载", buttonOptions{kind: secondary, small: true, icon: "eject", disabled: !d.Managed || !can("unmount"), busy: working("unmount")}, func() { c.ask(open) })
 			nativeConfirm(t, eject, open, "安全卸载 "+d.ID+"？", "请先关闭正在使用此卷的文件。", "确认卸载", func() { c.act(d, "unmount") })
 		})
-	} else if d.Format == "BitLocker" {
-		nativeButton(t, "前往解锁", buttonOptions{kind: secondary, small: true, icon: "lock"}, func() { c.open("drives", d.ID) })
 	} else {
 		nativeButton(t, "只读挂载", buttonOptions{kind: secondary, small: true, icon: "lock", disabled: !can("mountReadOnly"), busy: func() bool {
 			op := c.pending.Get()
@@ -325,7 +285,7 @@ func (c *trayController) actions(t *nativeTokens, d DriveView, row ui.Element) {
 	}
 	// Keep the tray's one-click mount read-only. Offer write access only
 	// through an explicit choice and the same warning as the workbench.
-	if !d.Protected && d.Format != "BitLocker" && can("mount") {
+	if !d.Protected && can("mount") {
 		open := ui.NewSignal(false)
 		row.ContextMenu(func(m *ui.Menu) {
 			m.Item("读写挂载…").OnClick(func() { c.ask(open) })

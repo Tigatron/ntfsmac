@@ -1,4 +1,4 @@
-// Package desktop exposes the small, offline IPC surface shared by the two windows.
+// Package desktop provides the shared service and the two native windows.
 package desktop
 
 import (
@@ -20,7 +20,7 @@ import (
 	"github.com/Tigatron/ntfsgo/internal/xpc"
 )
 
-// DriveView is the WebView allowlist. Raw UUIDs and attachment tokens stay
+// DriveView limits the data passed to native controls. Raw UUIDs and attachment tokens stay
 // in volume.Drive for Resolve and the privileged bridge.
 type DriveView struct {
 	ID           string      `json:"device"`
@@ -75,7 +75,7 @@ type Desktop struct {
 	demo, pinned bool
 	sample       demoState
 
-	// Native capabilities are assigned before binding. A pinned demo has no
+	// Native capabilities are assigned at launch. A pinned demo has no
 	// system reader, picker, clipboard or external-launch capability.
 	open     func(context.Context, string) error
 	copyText func(string)
@@ -259,9 +259,25 @@ func (d *Desktop) PreflightLines(_ context.Context, text string) preflight.Analy
 	return preflight.AnalyzeLines(text)
 }
 
+// Keep the full inventory in the native window. Changing the filter must
+// never reopen a directory or change a peer ID in an existing report.
 func (d *Desktop) PreflightSample(context.Context) (preflight.DirReport, error) {
 	p, err := preflight.AnalyzeSample()
-	return p.Report(false), err
+	return p.Report(true), err
+}
+
+func (d *Desktop) PreflightDir(ctx context.Context, path string) (preflight.DirReport, error) {
+	if d.isDemo() {
+		return d.PreflightSample(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		return preflight.DirReport{}, err
+	}
+	p, err := preflight.AnalyzeDirectory(path)
+	if err != nil {
+		return preflight.DirReport{}, err
+	}
+	return p.Report(true), nil
 }
 
 func (d *Desktop) PreflightPickDir(ctx context.Context) (preflight.DirReport, error) {
@@ -278,11 +294,7 @@ func (d *Desktop) PreflightPickDir(ctx context.Context) (preflight.DirReport, er
 	if len(paths) != 1 || ctx.Err() != nil {
 		return preflight.DirReport{}, ctx.Err()
 	}
-	p, err := preflight.AnalyzeDirectory(paths[0])
-	if err != nil {
-		return preflight.DirReport{}, err
-	}
-	return p.Report(false), nil
+	return d.PreflightDir(ctx, paths[0])
 }
 
 func (d *Desktop) CopyText(ctx context.Context, text string) (string, error) {

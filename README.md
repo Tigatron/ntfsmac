@@ -78,7 +78,7 @@ swift test
 go test -mod=readonly ./...
 ```
 
-The desktop embeds offline ES modules and CSS from `internal/desktop/web/`. No Node.js toolchain is needed. Use `build/package-app.sh` after preparing the backend and guest as described in [CONTRIBUTING.md](CONTRIBUTING.md). For a quick check from source, run the following commands.
+The workbench and menu bar popover use `mygo/ui` for native GPU rendering. Both interfaces are written in Go and share the desktop service directly. Neither WebKit nor Node.js is needed to render them. Use `build/package-app.sh` after preparing the backend and guest as described in [CONTRIBUTING.md](CONTRIBUTING.md). For a quick check from source, run the following commands.
 
 ```sh
 go run -mod=readonly ./cmd/ntfsgo --demo --inspect

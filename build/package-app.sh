@@ -51,7 +51,7 @@ go_build_release() (
   if command -v mise >/dev/null && mise where go@1.27.5 >/dev/null 2>&1; then
     tool=(mise exec go@1.27.5 -- go)
   fi
-  CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 "${tool[@]}" build -mod=readonly -trimpath -buildvcs=false \
+  CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 "${tool[@]}" build -mod=readonly -tags=mygo_nowebview -trimpath -buildvcs=false \
     -ldflags="-s -w -X github.com/egoist/mygo.production=1 -X github.com/Tigatron/ntfsgo/internal/identity.Version=${canonical_release}.${canonical_build}" \
     -o "$RELEASE_DIR/NTFSGo" "$REPO_ROOT/cmd/ntfsgo"
 )

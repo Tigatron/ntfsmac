@@ -27,7 +27,7 @@ func lampColor(access string) s.Color {
 }
 
 // Preserve the 40×36 viewBox centered in the tray's 30×28 slot. Draw at
-// display scale, with no raster assets or dependency on a WebView.
+// display scale from the original vector paths.
 func nativeDriveIcon(access string, height float32) ui.Element {
 	lamp := lampColor(access)
 	body := ui.MustParsePath("M3 23 7.5 7Q8 4 12 4H28Q32 4 32.5 7L37 23V27Q37 31 33 31H7Q3 31 3 27Z")
@@ -53,7 +53,7 @@ func nativeDriveIcon(access string, height float32) ui.Element {
 	})
 }
 
-// Full hardware illustration from graphics.js. The disconnected variant
+// Full hardware illustration. The disconnected variant
 // includes the cable in its larger viewBox. Two soft shadows replace the
 // SVG filters and keep the two contact distances independent of scale.
 func nativeHardware(access string, width float32, unplugged bool) ui.Element {
@@ -87,11 +87,15 @@ func nativeHardware(access string, width float32, unplugged bool) ui.Element {
 			p.StrokePath(body, .8, s.Hex("627080"))
 			p.FillPathGradient(top, lid)
 			p.StrokePath(rim, 1.4, s.RGBA(255, 255, 255, .82))
+			// Painter.Line is axis-aligned. Keep the lid's perspective in the paths.
+			var cuts, highlights ui.Path
 			for i := range 15 {
 				x1 := 17 + .9*(72+6.4*float32(i))
-				p.Line(x1, 46, x1-7.65, 86, 1.1, s.RGBA(17, 31, 51, groove))
-				p.Line(x1+1.26, 46, x1+1.26-7.65, 86, 1.3, s.RGBA(255, 255, 255, glint))
+				cuts.MoveTo(x1, 46).LineTo(x1-7.65, 86)
+				highlights.MoveTo(x1+1.26, 46).LineTo(x1+1.26-7.65, 86)
 			}
+			p.StrokePath(&cuts, .99, s.RGBA(17, 31, 51, groove))
+			p.StrokePath(&highlights, 1.17, s.RGBA(255, 255, 255, glint))
 			p.FillPathGradient(slot, front)
 			p.StrokePath(slot, 1.25, s.Hex("eaf2f8"))
 			bay := ui.Rect{X: 29, Y: 106, W: 177, H: 20}
@@ -256,11 +260,13 @@ func nativeLoader(t *nativeTokens, motion *loaderMotion, phase string, size floa
 				p.StrokePath(&mark, 4.8, ink)
 			} else if m > .01 && state == "error" {
 				f := min(1, 2*m)
-				p.Line(21, 21, 21+22*f, 21+22*f, 4.8, ink)
+				var mark ui.Path
+				mark.MoveTo(21, 21).LineTo(21+22*f, 21+22*f)
 				if m > .5 {
 					f = 2*m - 1
-					p.Line(43, 21, 43-22*f, 21+22*f, 4.8, ink)
+					mark.MoveTo(43, 21).LineTo(43-22*f, 21+22*f)
 				}
+				p.StrokePath(&mark, 4.8, ink)
 			}
 		})
 		if !p.ReduceMotion() && motion.mark < 1 {
@@ -293,6 +299,8 @@ func (m *loaderMotion) curve(p *ui.Painter, bg, fg s.Color) {
 		i := (head - n + k + curveCount) % curveCount
 		a, b := pts[i], pts[(i+1)%curveCount]
 		ink := bg.Mix(fg, float32((.16+.84*math.Pow(f, 1.6))*m.guide))
-		p.Line(a.X, a.Y, b.X, b.Y, float32(2.8+2.4*math.Pow(f, 1.1)), ink)
+		var segment ui.Path
+		segment.MoveTo(a.X, a.Y).LineTo(b.X, b.Y)
+		p.StrokePath(&segment, float32(2.8+2.4*math.Pow(f, 1.1)), ink)
 	}
 }

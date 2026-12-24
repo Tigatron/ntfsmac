@@ -4,9 +4,8 @@ package desktop
 
 import (
 	"context"
-	"embed"
+	_ "embed"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"slices"
@@ -17,9 +16,6 @@ import (
 	"github.com/Tigatron/ntfsgo/internal/xpc"
 	"github.com/egoist/mygo"
 )
-
-//go:embed web
-var files embed.FS
 
 //go:embed assets/tray.png
 var trayPNG []byte
@@ -36,13 +32,7 @@ func Run(args []string) int {
 		}
 		return 0
 	}
-	webFS, err := fs.Sub(files, "web")
-	if err != nil {
-		return 1
-	}
 	mygo.App.SetName("NTFSGo")
-	mygo.SetFrontend(webFS)
-	mygo.Bind(d)
 	mygo.App.WhenReady(func() { launch(d) })
 	if err := mygo.App.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "无法启动 NTFSGo 桌面。")
@@ -51,39 +41,10 @@ func Run(args []string) int {
 	return 0
 }
 
-const mainURL = "mygo://localhost/"
-
-func secure(w *mygo.Window) {
-	w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
-		if e.URL != mainURL {
-			e.PreventDefault()
-		}
-	})
-	w.Page().SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions { return nil })
-}
-
-func windowOptions() mygo.WindowOptions {
-	return mygo.WindowOptions{
-		Title: "NTFSGo", URL: mainURL, Width: 960, Height: 640, MinWidth: 740, MinHeight: 500,
-		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 20, Y: 20},
-		Hidden: true, Transparent: true, Vibrancy: mygo.VibrancySidebar,
-		StateKey: "io.github.tigatron.ntfsgo.main", ConsumeActivationClick: true,
-		Page: mygo.PageOptions{DevTools: mygo.DevToolsDisabled, Session: mygo.NewEphemeralSession()},
-	}
-}
-
-type windowCommand struct {
-	Tab    string `json:"tab"`
-	Device string `json:"device"`
-}
-
 func launch(d *Desktop) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var quitting atomic.Bool
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { quitting.Store(true); cancel() })
-	command := mygo.NewEvent[windowCommand]("command")
-	refresh := mygo.NewEvent[string]("refresh")
-	hint := mygo.NewEvent[string]("state-hint")
 	updates := make(chan struct{}, 1)
 	d.changed = func() {
 		select {
@@ -91,8 +52,15 @@ func launch(d *Desktop) {
 		default:
 		}
 	}
-	w := mygo.NewWindow(windowOptions())
-	secure(w)
+	main := newMainController(ctx, d)
+	trayUI := newTrayController(ctx, d)
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title: "NTFSGo", Width: mainWidth, Height: mainHeight, MinWidth: mainMinWidth, MinHeight: mainMinHeight,
+		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 20, Y: 20},
+		Transparent: true, Vibrancy: mygo.VibrancySidebar, StateKey: identity.BundleID + ".main",
+		ConsumeActivationClick: true, Content: main.View(),
+	})
+	main.hide = w.Hide
 	if !d.pinned {
 		d.copyText = mygo.Clipboard.WriteText
 		d.open = func(ctx context.Context, target string) error {
@@ -103,62 +71,59 @@ func launch(d *Desktop) {
 		}
 	}
 	var popover *mygo.Window
+	// Update also runs after content detaches. Check lifetime in the posted
+	// callback, before entering any controller that needs ui.Current().
+	update := func(win *mygo.Window, fn func()) {
+		if win == nil || ctx.Err() != nil {
+			return
+		}
+		win.Update(func() {
+			if ctx.Err() == nil && !win.IsDestroyed() {
+				fn()
+			}
+		})
+	}
+	refresh := func() { update(w, main.refresh); update(popover, trayUI.refresh) }
+	main.refreshBoth, trayUI.refreshBoth = refresh, refresh
+	hideOnClose := func(win *mygo.Window, dismiss func()) {
+		win.OnHide(func() { update(win, dismiss) })
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if !quitting.Load() {
+				e.PreventDefault()
+				update(win, dismiss)
+				win.Hide()
+			}
+		})
+	}
+	hideOnClose(w, main.conceal)
+	w.OnMinimize(func() { update(w, main.conceal) })
+	wake := func() { update(w, func() { main.hidden = false; main.refresh() }) }
+	w.OnShow(wake)
+	w.OnRestore(wake)
 	d.quit = mygo.App.Quit
 	d.hideTray = func() {
 		if popover != nil {
 			popover.Hide()
 		}
 	}
-	// An early tray click can precede installation of the workbench's JS
-	// listeners. Deliver the latest target after its first page is ready.
-	var ready bool
-	var pending windowCommand
-	show := func(target windowCommand) {
-		if w.IsMinimized() {
-			w.Restore()
-		}
-		w.Show()
-		mygo.App.Focus()
-		w.Focus()
-		_ = command.Emit(w, target)
-	}
 	d.showMain = func(tab, device string) {
-		w.Update(func() {
-			if ctx.Err() != nil || w.IsDestroyed() {
-				return
-			}
+		update(w, func() {
 			d.hideTray()
-			target := windowCommand{Tab: tab, Device: device}
-			if !ready {
-				// An activation refresh must not discard an explicit tray target.
-				if tab != "refresh" {
-					pending = target
-				}
-				return
+			if w.IsMinimized() {
+				w.Restore()
 			}
-			show(target)
-		})
-	}
-	w.OnReadyToShow(func() {
-		ready = true
-		if pending.Tab != "" {
-			show(pending)
-		} else {
+			main.Navigate(tab, device)
 			w.Show()
-		}
-	})
-	controller := newTrayController(ctx, d)
-	// Update still invokes its callback after the native content detaches,
-	// so check the lifetime inside the posted callback, before ui.Current.
-	updateTray := func(fn func()) {
-		popover.Update(func() {
-			if ctx.Err() == nil && !popover.IsDestroyed() {
-				fn()
-			}
+			mygo.App.Focus()
+			w.Focus()
+			main.refresh()
 		})
 	}
 	item := func(label, key, tab string) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { d.showMain(tab, "") }}
+	}
+	refreshItem := func(key string) *mygo.MenuItem {
+		return &mygo.MenuItem{Label: "刷新", Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { refresh() }}
 	}
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "NTFSGo", Submenu: []*mygo.MenuItem{
@@ -168,37 +133,16 @@ func launch(d *Desktop) {
 		}},
 		{Label: "显示", Submenu: []*mygo.MenuItem{
 			item("磁盘", "Cmd+1", "drives"), item("文件名预检", "Cmd+2", "preflight"), item("系统与诊断", "Cmd+3", "system"),
-			mygo.Separator(), {Label: "刷新", Accelerator: "Cmd+R", Click: func(*mygo.MenuItem, *mygo.Window) {
-				if popover != nil && popover.IsVisible() {
-					updateTray(controller.refresh)
-				} else {
-					d.showMain("refresh", "")
-				}
-			}}, {Role: mygo.RoleClose, Label: "关闭窗口", Accelerator: "Cmd+W"},
+			mygo.Separator(), refreshItem("Cmd+R"), {Role: mygo.RoleClose, Label: "关闭窗口", Accelerator: "Cmd+W"},
 		}},
 		{Role: mygo.RoleEditMenu}, {Role: mygo.RoleWindowMenu},
 	}))
 	tray, err := mygo.NewTray(mygo.TrayOptions{ID: identity.BundleID + ".tray", Icon: trayPNG, IconIsTemplate: true, ToolTip: "NTFSGo"})
 	if err == nil && tray != nil {
 		popover = mygo.NewFlyout(mygo.FlyoutOptions{Tray: tray, Popover: true, Placement: mygo.PlacementBottom,
-			Width: trayWidth, Height: trayHeight, Focusable: true, Hidden: true, Content: controller.View()})
-		// AppKit can dismiss an NSPopover without an explicit Window.Hide.
-		// Never carry a pending confirmation into the next opening.
-		popover.OnShow(func() {
-			updateTray(func() {
-				controller.dismiss()
-				controller.refresh()
-			})
-		})
-		popover.OnHide(func() { updateTray(controller.dismiss) })
-		for _, win := range []*mygo.Window{w, popover} {
-			win.OnClose(func(e *mygo.CloseEvent) {
-				if !quitting.Load() {
-					e.PreventDefault()
-					win.Hide()
-				}
-			})
-		}
+			Width: trayWidth, Height: trayHeight, Focusable: true, Hidden: true, Content: trayUI.View()})
+		hideOnClose(popover, trayUI.dismiss)
+		popover.OnShow(func() { update(popover, func() { trayUI.dismiss(); trayUI.refresh() }) })
 		tray.OnClick(func() {
 			if popover.IsVisible() {
 				popover.Hide()
@@ -207,26 +151,16 @@ func launch(d *Desktop) {
 			popover.Show()
 		})
 		menu := mygo.NewMenu([]*mygo.MenuItem{item("打开主工作台", "", "drives"), item("设置…", "", "settings"),
-			{Label: "刷新", Click: func(*mygo.MenuItem, *mygo.Window) {
-				_ = refresh.Emit(w, "menu")
-				updateTray(controller.refresh)
-			}}, mygo.Separator(), {Role: mygo.RoleQuit, Label: "退出 NTFSGo"}})
+			refreshItem(""), mygo.Separator(), {Role: mygo.RoleQuit, Label: "退出 NTFSGo"}})
 		tray.OnRightClick(func() { popover.Hide(); menu.Popup(nil) })
 	} else {
 		fmt.Fprintln(os.Stderr, "无法显示菜单栏图标。")
 	}
-	w.OnShow(func() { _ = refresh.Emit(w, "show") })
 	mygo.App.OnActivate(func(visible bool) {
 		if !visible {
 			d.showMain("refresh", "")
 		}
 	})
-	go d.watch(ctx, updates, func(active bool) {
-		if !w.IsDestroyed() && (active || w.IsVisible()) {
-			_ = hint.Emit(w, "refresh")
-		}
-		if popover != nil && (active || popover.IsVisible()) {
-			updateTray(controller.refresh)
-		}
-	})
+	update(w, main.refresh)
+	go d.watch(ctx, updates, func(bool) { refresh() })
 }

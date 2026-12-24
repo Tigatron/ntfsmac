@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The 24-unit strokes from web/ui.js. Parse only the application's local
+// The 24-unit icon grid. Parse only the application's local
 // path data, once, when a native view first needs an icon.
 var nativeIcons = sync.OnceValue(func() map[string]*ui.SVG {
 	paths := map[string]string{

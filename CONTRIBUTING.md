@@ -22,7 +22,7 @@ scoped to this fork, including when testing alongside an upstream installation.
   your home path, user or host name, or a URL with a password, and gives the same sha256 for
   the same guest. If `build/guest.lock` then changes, you built a different guest from the
   committed one: don't commit it unless you're releasing.
-- Use Go 1.27.5 and Swift 6. Run `go run -mod=readonly ./cmd/ntfsgo --demo` for a desktop preview. MyGo embeds the local ES modules and CSS directly. Keep `resources/tray.png` and `internal/desktop/assets/tray.png` identical.
+- Use Go 1.27.5 and Swift 6. Run `go run -mod=readonly ./cmd/ntfsgo --demo` for a desktop preview. The workbench and tray use native `mygo/ui` controls written in Go. Keep `resources/tray.png` and `internal/desktop/assets/tray.png` identical.
 - `swift build` builds the helper and bridge. After preparing the guest and backend, `build/package-app.sh` builds the Go executable, pins the runtime manifest in a second Swift build and signs all three executables. The app uses `resources/Info.plist` and `resources/AppIcon.icns`.
 - Interactive release build: double-click `build.command`, or run
   `./build.command [cli|gui|both]`. It reuses the repository's existing build scripts and
