@@ -2,8 +2,8 @@
 # build/sign.sh — 2-signing (PLAN.md §6, L4).
 #
 # Ad-hoc signs (`codesign -s -`) every shipped macOS binary we build ourselves.
-# Deliberately excludes: vmnet-helper (Apple-signed prebuilt — re-signing would strip
-# Apple's real entitlements and break vmnet framework access) and vmproxy (a Linux ELF
+# Excludes nirs/vmnet-helper v0.12.0 (pre-signed upstream, ad-hoc, with com.apple.security.virtualization=true —
+# plain `codesign -s -` would strip the entitlement and break vmnet access) and vmproxy (a Linux ELF
 # guest binary — codesign doesn't apply to it). Still ad-hoc only (`-s -`), no paid
 # Developer ID, no notarization — per L4.
 #

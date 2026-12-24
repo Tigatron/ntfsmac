@@ -2,9 +2,10 @@
 # build/make-dmg.sh — wraps build/package-app.sh's dist/NTFSGo.app into an ad-hoc DMG
 # (L4: GUI ships DMG-only, never a Homebrew cask — no notarization, no paid Developer ID).
 #
-# Just hdiutil + a drag-to-Applications layout — nothing here re-signs the .app (that
-# already happened in package-app.sh); Gatekeeper's ad-hoc-signature warning on first open
-# is expected and documented (right-click → Open), per PLAN.md R3.
+# Ad-hoc sign the .dmg container itself before copying it to dist/. The .app inside
+# keeps the signature from package-app.sh and is never re-signed here.
+# Gatekeeper's ad-hoc-signature warning on first open is expected and documented
+# (right-click → Open), per PLAN.md R3.
 #
 # hdiutil writes its output to a space-free, off-volume temp path, then a plain `cp` lands
 # the finished .dmg in dist/. Real bug, reproduced: writing UDZO output straight to dist/
@@ -56,6 +57,11 @@ main() {
     exit 1
   fi
 
+  if ! codesign -s - --force --identifier "io.github.tigatron.ntfsgo.dmg" "$tmp_dmg"; then
+    echo "make-dmg: HARD-STOP — failed to ad-hoc sign DMG: $tmp_dmg" >&2
+    exit 1
+  fi
+
   mkdir -p "$(dirname "$DMG_OUT")"
   rm -f "$DMG_OUT"
 
@@ -64,8 +70,18 @@ main() {
     exit 1
   fi
 
-  # Cryptographic Ed25519 signing for update verification: if a signing key is configured,
-  # sign the DMG and produce $DMG_OUT.sig.
+  if ! hdiutil verify "$DMG_OUT"; then
+    rm -f "$DMG_OUT"
+    echo "make-dmg: HARD-STOP — hdiutil verify failed: $DMG_OUT" >&2
+    exit 1
+  fi
+  if ! codesign --verify --deep --strict --all-architectures "$DMG_OUT"; then
+    rm -f "$DMG_OUT"
+    echo "make-dmg: HARD-STOP — codesign verification failed: $DMG_OUT" >&2
+    exit 1
+  fi
+
+  # Sign the final, verified DMG bytes with Ed25519 for update verification.
   if [[ -n "${NTFSMAC_SIGNING_KEY:-}" ]]; then
     echo "make-dmg: signing DMG with Ed25519 key..."
     swift -e '

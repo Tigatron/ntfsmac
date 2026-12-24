@@ -35,6 +35,14 @@ teardown() {
   [ "$status" -eq 0 ]
   [ -f "$NTFSMAC_DMG_OUT" ]
 
+  run hdiutil verify "$NTFSMAC_DMG_OUT"
+  [ "$status" -eq 0 ]
+  run codesign --verify --deep --strict --all-architectures "$NTFSMAC_DMG_OUT"
+  [ "$status" -eq 0 ]
+  run codesign -dv "$NTFSMAC_DMG_OUT"
+  [ "$status" -eq 0 ]
+  grep -Fxq 'Identifier=io.github.tigatron.ntfsgo.dmg' <<< "$output"
+
   MOUNT_DIR="$(mktemp -d)"
   run hdiutil attach "$NTFSMAC_DMG_OUT" -mountpoint "$MOUNT_DIR" -nobrowse -readonly -noautoopen
   [ "$status" -eq 0 ]

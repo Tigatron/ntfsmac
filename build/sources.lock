@@ -40,7 +40,7 @@ LIBKRUNFW_IMAGES_SHA256=1de75a3d4ef2eccd41df10f2eac8435dbaba52371fa42b0b0384fd9c
 LIBKRUNFW_MODULES_ASSET=modules.squashfs
 LIBKRUNFW_MODULES_SHA256=86ed485e4e46ba265261a55e25c92ea15f6118003fcec95a8bafde8ad39f697f
 
-# vmnet-helper (Apple-signed, vendored prebuilt) — https://github.com/nirs/vmnet-helper
+# https://github.com/nirs/vmnet-helper — pre-signed upstream (ad-hoc) with com.apple.security.virtualization=true. Do not re-sign without preserving this entitlement.
 VMNET_HELPER_VERSION=v0.12.0
 VMNET_HELPER_ASSET=vmnet-helper.tar.gz
 VMNET_HELPER_SHA256=0f123c29565e36278aca57e13917d3a7db098e8c1552389f9332331c9dfc6381
