@@ -1339,6 +1339,29 @@ func TestNativeMainConflictKinds(t *testing.T) {
 	}
 }
 
+func TestNativeManualRescanClearsVerifiedScan(t *testing.T) {
+	d, _ := fixture(t, "off")
+	main, tray := newMainController(t.Context(), d), newTrayController(t.Context(), d)
+	for _, win := range []*nativeWindow{&main.nativeWindow, &tray.nativeWindow} {
+		d.setRecentScan(volume.Listing{MountsAvailable: true})
+		called := false
+		win.refreshBoth = func(fresh bool) {
+			called = true
+			if !fresh {
+				t.Fatal("manual refresh did not request a live scan")
+			}
+			s := d.RefreshFresh(t.Context())
+			if _, ok := d.takeRecentScan(); ok || len(s.Drives) != 1 || s.Drives[0].ID != device {
+				t.Error("manual refresh reused or retained the previous mount result")
+			}
+		}
+		win.rescan()
+		if !called {
+			t.Fatal("manual refresh skipped visible windows")
+		}
+	}
+}
+
 func TestNativeMainDisposal(t *testing.T) {
 	d := lockedDemo()
 	c := newMainController(t.Context(), d)
@@ -1381,8 +1404,12 @@ func TestNativeMainAndTray(t *testing.T) {
 	defer tt.Close()
 	ttTray := ui.NewTester(func() { trayWindow = ui.Current(); tray.render() }, trayWidth, trayHeight)
 	defer ttTray.Close()
-	refresh := func() { mainWindow.Post(c.refresh); trayWindow.Post(tray.refresh) }
-	c.refreshBoth, tray.refreshBoth = refresh, refresh
+	refreshBoth := func(fresh bool) {
+		mainWindow.Post(func() { c.scheduleRefresh(fresh) })
+		trayWindow.Post(func() { tray.scheduleRefresh(fresh) })
+	}
+	c.refreshBoth, tray.refreshBoth = refreshBoth, refreshBoth
+	refresh := func() { refreshBoth(false) }
 	settle := func() { tt.Frame(); ttTray.Frame(); settleMain(t, tt, c); settleTray(t, ttTray, tray) }
 	settle()
 	func() {

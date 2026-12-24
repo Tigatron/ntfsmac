@@ -48,6 +48,7 @@ func examples() demoState {
 func (d *Desktop) SetDemo(ctx context.Context, enabled bool) Snapshot {
 	// Never switch a real action to simulated state halfway through a remount.
 	d.actMu.Lock()
+	d.ClearCachedScan()
 	changed := !d.pinned && enabled != d.isDemo()
 	if changed {
 		sample := examples()

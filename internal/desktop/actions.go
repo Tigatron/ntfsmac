@@ -81,6 +81,7 @@ func (d *Desktop) Act(ctx context.Context, id, token, action, recoveryKey string
 func (d *Desktop) act(ctx context.Context, id, token, action, recoveryKey string, copyPath *string) (ActionResult, error) {
 	d.actMu.Lock()
 	defer d.actMu.Unlock()
+	d.ClearCachedScan()
 	if !slices.Contains(actions, action) || !volume.ValidDevice(id) || token == "" {
 		return ActionResult{}, volume.ErrChanged
 	}
@@ -180,6 +181,9 @@ func (d *Desktop) act(ctx context.Context, id, token, action, recoveryKey string
 			return ActionResult{}, errors.New("卷仍为只读。请检查介质保护和 Windows 关机状态。")
 		}
 		if current.Access == "ro" && readOnly || current.Access == "rw" && !readOnly {
+			if final.Incomplete == 0 {
+				d.setRecentScan(final)
+			}
 			if cfg.AutoOpenFinder && d.open != nil {
 				_ = d.open(ctx, current.MountPoint)
 			}

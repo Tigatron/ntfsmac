@@ -83,7 +83,10 @@ func launch(d *Desktop) {
 			}
 		})
 	}
-	refresh := func() { update(w, main.refresh); update(popover, trayUI.refresh) }
+	refresh := func(fresh bool) {
+		update(w, func() { main.scheduleRefresh(fresh) })
+		update(popover, func() { trayUI.scheduleRefresh(fresh) })
+	}
 	main.refreshBoth, trayUI.refreshBoth = refresh, refresh
 	hideOnClose := func(win *mygo.Window, dismiss func()) {
 		win.OnHide(func() { update(win, dismiss) })
@@ -123,7 +126,7 @@ func launch(d *Desktop) {
 		return &mygo.MenuItem{Label: label, Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { d.showMain(tab, "") }}
 	}
 	refreshItem := func(key string) *mygo.MenuItem {
-		return &mygo.MenuItem{Label: "刷新", Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { refresh() }}
+		return &mygo.MenuItem{Label: "刷新", Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { refresh(true) }}
 	}
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "NTFSGo", Submenu: []*mygo.MenuItem{
@@ -162,5 +165,5 @@ func launch(d *Desktop) {
 		}
 	})
 	update(w, main.refresh)
-	go d.watch(ctx, updates, func(bool) { refresh() })
+	go d.watch(ctx, updates, func(bool) { refresh(false) })
 }

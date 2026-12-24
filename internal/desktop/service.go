@@ -63,9 +63,15 @@ type Snapshot struct {
 	DSStoreNetworkDisabled bool `json:"ds_store_network_disabled"`
 }
 
+type cachedScan struct {
+	listing volume.Listing
+	at      time.Time
+}
+
 type Desktop struct {
 	actMu        sync.Mutex // serialize mutations and mode changes, never acquired by Refresh
-	mu           sync.Mutex // demo and sample only, never held across I/O
+	mu           sync.Mutex // demo, sample and recentScan, never held across I/O
+	recentScan   *cachedScan
 	reader       volume.Reader
 	client       xpc.Client
 	configDir    string
@@ -114,6 +120,34 @@ func (d *Desktop) demoSnapshot() *demoState {
 	return &s
 }
 
+// Only Refresh may consume the verified post-mount listing. Every action
+// still scans and resolves the submitted token against the live device.
+func (d *Desktop) setRecentScan(listing volume.Listing) {
+	listing.Drives = slices.Clone(listing.Drives)
+	d.mu.Lock()
+	d.recentScan = &cachedScan{listing: listing, at: time.Now()}
+	d.mu.Unlock()
+}
+
+func (d *Desktop) takeRecentScan() (volume.Listing, bool) {
+	d.mu.Lock()
+	scan := d.recentScan
+	d.recentScan = nil
+	d.mu.Unlock()
+	if scan == nil || time.Since(scan.at) > 2*time.Second {
+		return volume.Listing{}, false
+	}
+	listing := scan.listing
+	listing.Drives = slices.Clone(listing.Drives)
+	return listing, true
+}
+
+func (d *Desktop) ClearCachedScan() {
+	d.mu.Lock()
+	d.recentScan = nil
+	d.mu.Unlock()
+}
+
 func (d *Desktop) scan(ctx context.Context, sample *demoState) (volume.Listing, error) {
 	if sample != nil {
 		return volume.Listing{Drives: sample.drives, MountsAvailable: true, Physical: len(sample.drives)}, nil
@@ -140,15 +174,36 @@ func recent(dir string) ([]ops.Record, error) {
 }
 
 func (d *Desktop) Refresh(ctx context.Context) Snapshot {
+	return d.refresh(ctx, false)
+}
+
+// RefreshFresh always reads the current devices, even if a concurrent mount
+// publishes its verified listing while this request is starting.
+func (d *Desktop) RefreshFresh(ctx context.Context) Snapshot {
+	return d.refresh(ctx, true)
+}
+
+func (d *Desktop) refresh(ctx context.Context, fresh bool) Snapshot {
+	if fresh {
+		d.ClearCachedScan()
+	}
 	sample := d.demoSnapshot()
 	s := Snapshot{Demo: sample != nil, Pinned: d.pinned, Version: identity.Version,
 		Drives: []DriveView{}, Security: make(map[string]*xpc.SecuritySessionStatus)}
 	var health chan xpc.Health
+	var listing volume.Listing
+	var cached bool
+	var err error
 	if !s.Demo {
 		health = make(chan xpc.Health, 1)
 		go func() { health <- d.client.Diagnose(ctx) }()
+		if !fresh {
+			listing, cached = d.takeRecentScan()
+		}
 	}
-	listing, err := d.scan(ctx, sample)
+	if !cached {
+		listing, err = d.scan(ctx, sample)
+	}
 	if err != nil {
 		s.Fault = volume.ErrUnavailable.Error()
 	} else if !listing.MountsAvailable || listing.Incomplete != 0 {

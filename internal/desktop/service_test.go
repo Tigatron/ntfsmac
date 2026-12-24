@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,19 +35,26 @@ const (
 type medium struct {
 	format, uuid, diskUUID, session string
 	mounts                          []volume.Mount
+	incomplete                      bool
 }
 
 type reader struct {
 	medium
-	next []medium
+	next  []medium
+	scans atomic.Int32
 }
 
 func (r *reader) List(context.Context) ([]byte, error) {
+	r.scans.Add(1)
 	if len(r.next) > 0 {
 		r.medium, r.next = r.next[0], r.next[1:]
 	}
+	parts := []any{map[string]any{"DeviceIdentifier": device, "Content": "Windows_NTFS"}}
+	if r.incomplete {
+		parts = append(parts, map[string]any{"Content": "Windows_NTFS"})
+	}
 	return plist.Marshal(map[string]any{"AllDisksAndPartitions": []any{map[string]any{
-		"DeviceIdentifier": "disk81", "Partitions": []any{map[string]any{"DeviceIdentifier": device, "Content": "Windows_NTFS"}},
+		"DeviceIdentifier": "disk81", "Partitions": parts,
 	}}}, plist.XMLFormat)
 }
 func (r *reader) Info(context.Context, string) ([]byte, error) {
@@ -219,6 +227,149 @@ func TestAutoOpenFinder(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRefreshReusesVerifiedMountOnce(t *testing.T) {
+	for _, action := range []string{"mount", "remountReadWrite"} {
+		t.Run(action, func(t *testing.T) {
+			ctx := t.Context()
+			d, r := fixture(t, "off")
+			r.next = []medium{disk("off"), disk("off"), disk("rw")}
+			if action == "remountReadWrite" {
+				r.next = []medium{disk("ro"), disk("ro"), disk("off"), disk("rw")}
+			}
+			want := int32(len(r.next))
+			v := first(t, d)
+			if _, err := d.Act(ctx, device, v.Fingerprint, action, ""); err != nil {
+				t.Fatal(err)
+			}
+			if r.scans.Load() != want {
+				t.Fatalf("missing action revalidation, scans=%d, want %d", r.scans.Load(), want)
+			}
+
+			// Change everything but the verified listing before the first Refresh.
+			r.medium = disk("off")
+			cfg := config.Default()
+			cfg.AutoOpenFinder = true
+			if err := config.Save(d.configDir, cfg); err != nil {
+				t.Fatal(err)
+			}
+			d.defaults = func(context.Context, ...string) ([]byte, error) { return []byte("1"), nil }
+			if err := os.Mkdir(d.opsDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC().Format(time.RFC3339Nano)
+			record := ops.Record{Schema: 1, Device: device, Source: "gui", Action: "mount", Mode: "read-write", OpID: "in-progress", Phase: "securing", StartedAt: now, UpdatedAt: now}
+			data, err := json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(d.opsDir, device+".json"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			s := d.Refresh(ctx)
+			if r.scans.Load() != want || s.Fault != "" || len(s.Drives) != 1 || s.Drives[0].Access != "rw" {
+				t.Fatalf("verified listing not reused, scans=%d snapshot=%+v", r.scans.Load(), s)
+			}
+			if s.Config != cfg || !s.DSStoreNetworkDisabled || s.Diagnose.Bridge != "available" || s.ShimStatus.State != "missing" ||
+				len(s.Audit) == 0 || s.Audit[0].Action != "mount" || s.Security[device] == nil || s.Security[device].Overall != "enforced" ||
+				len(s.Ops) != 1 || s.Drives[0].ActiveOp == nil || *s.Drives[0].ActiveOp != record || len(s.Drives[0].Actions) != 0 {
+				t.Fatalf("refresh reused data outside the listing: %+v", s)
+			}
+			if next := first(t, d); r.scans.Load() != want+1 || next.Access != "off" {
+				t.Fatalf("second refresh skipped the reader, scans=%d drive=%+v", r.scans.Load(), next)
+			}
+		})
+	}
+}
+
+func TestIncompleteMountScanIsNotReused(t *testing.T) {
+	d, r := fixture(t, "off")
+	v := first(t, d)
+	final := disk("ro")
+	final.incomplete = true // The target is valid, but another partition has no ID.
+	r.next = []medium{disk("off"), final, disk("ro")}
+	if _, err := d.Act(t.Context(), device, v.Fingerprint, "mountReadOnly", ""); err != nil {
+		t.Fatal(err)
+	}
+	if next := first(t, d); r.scans.Load() != 4 || next.Access != "ro" {
+		t.Fatalf("incomplete verification was reused, scans=%d drive=%+v", r.scans.Load(), next)
+	}
+}
+
+func TestVerifiedScanInvalidation(t *testing.T) {
+	for _, reason := range []string{"manual", "expired", "demo", "unmount", "invalid", "failed-remount"} {
+		t.Run(reason, func(t *testing.T) {
+			ctx := t.Context()
+			d, r := fixture(t, "off")
+			v := first(t, d)
+			r.next = []medium{disk("off"), disk("rw")}
+			if _, err := d.Act(ctx, device, v.Fingerprint, "mount", ""); err != nil {
+				t.Fatal(err)
+			}
+			d.mu.Lock()
+			scan := d.recentScan
+			if scan != nil && reason == "expired" {
+				scan.at = time.Now().Add(-2100 * time.Millisecond)
+			}
+			d.mu.Unlock()
+			if scan == nil {
+				t.Fatal("missing verified scan")
+			}
+			token := scan.listing.Drives[0].Token
+			switch reason {
+			case "manual":
+				d.ClearCachedScan()
+			case "demo":
+				d.SetDemo(ctx, true)
+				if _, ok := d.takeRecentScan(); ok {
+					t.Fatal("real listing survived switching to demo")
+				}
+				d.SetDemo(ctx, false)
+			case "unmount":
+				if _, err := d.Act(ctx, device, token, "unmount", ""); err != nil {
+					t.Fatal(err)
+				}
+			case "invalid":
+				if _, err := d.Act(ctx, device, "", "mount", ""); err == nil {
+					t.Fatal("accepted invalid token")
+				}
+			case "failed-remount":
+				r.next = []medium{disk("rw"), disk("off"), disk("rw")}
+				if _, err := d.Act(ctx, device, token, "remountReadOnly", ""); err == nil {
+					t.Fatal("accepted wrong final mode")
+				}
+			}
+			r.medium = disk("off")
+			before := r.scans.Load()
+			if next := first(t, d); r.scans.Load() != before+1 || next.Access != "off" {
+				t.Fatalf("stale listing after %s: %+v", reason, next)
+			}
+		})
+	}
+}
+
+func TestRecentScanIsolatedAndSingleConsumer(t *testing.T) {
+	d := &Desktop{}
+	listing := volume.Listing{MountsAvailable: true, Drives: []volume.Drive{{ID: device, Access: "rw"}}}
+	d.setRecentScan(listing)
+	listing.Drives[0].Access = "off"
+	var hits atomic.Int32
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if got, ok := d.takeRecentScan(); ok {
+				hits.Add(1)
+				if got.Drives[0].Access != "rw" {
+					t.Error("cached slice shared with caller")
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if hits.Load() != 1 {
+		t.Fatalf("cache hits=%d, want 1", hits.Load())
 	}
 }
 

@@ -38,15 +38,16 @@ var mainPages = []mainPage{
 // Desktop cross the worker boundary. A request during a scan guarantees one
 // trailing scan, including when a mutation finishes before the first reply.
 type nativeWindow struct {
-	ctx                          context.Context
-	d                            *Desktop
-	snapshot                     *ui.Signal[*Snapshot]
-	toast                        *ui.Signal[toastMessage]
-	cancelToast                  func()
-	refreshing, repeat, disposed bool
-	commitGen                    uint64 // UI thread only. Counts successful settings saves.
-	accept                       func(snap Snapshot, staleCommit bool)
-	refreshBoth                  func()
+	ctx                  context.Context
+	d                    *Desktop
+	snapshot             *ui.Signal[*Snapshot]
+	toast                *ui.Signal[toastMessage]
+	cancelToast          func()
+	refreshing, disposed bool
+	repeat, repeatFresh  bool
+	commitGen            uint64 // UI thread only. Counts successful settings saves.
+	accept               func(snap Snapshot, staleCommit bool)
+	refreshBoth          func(fresh bool)
 }
 
 func newNativeWindow(ctx context.Context, d *Desktop) nativeWindow {
@@ -56,34 +57,47 @@ func newNativeWindow(ctx context.Context, d *Desktop) nativeWindow {
 // Manual requests share the menu refresh path when both windows are attached.
 func (w *nativeWindow) rescan() {
 	if w.refreshBoth != nil {
-		w.refreshBoth()
+		w.refreshBoth(true)
 		return
 	}
-	w.refresh()
+	w.refreshFresh()
 }
 
-func (w *nativeWindow) refresh() {
+func (w *nativeWindow) refresh()      { w.scheduleRefresh(false) }
+func (w *nativeWindow) refreshFresh() { w.scheduleRefresh(true) }
+
+func (w *nativeWindow) scheduleRefresh(fresh bool) {
 	if w.disposed || w.ctx.Err() != nil {
+		w.repeat, w.repeatFresh = false, false
 		return
 	}
 	if w.refreshing {
 		w.repeat = true
+		// A later watch notification must preserve a queued manual scan.
+		w.repeatFresh = w.repeatFresh || fresh
 		return
 	}
 	w.refreshing = true
 	startedGen := w.commitGen
 	window := ui.Current()
 	go func() {
-		snap := w.d.Refresh(w.ctx)
+		var snap Snapshot
+		if fresh {
+			snap = w.d.RefreshFresh(w.ctx)
+		} else {
+			snap = w.d.Refresh(w.ctx)
+		}
 		window.Post(func() {
 			w.refreshing = false
 			if w.disposed || w.ctx.Err() != nil {
+				w.repeat, w.repeatFresh = false, false
 				return
 			}
 			w.accept(snap, startedGen != w.commitGen)
 			if w.repeat {
-				w.repeat = false
-				w.refresh()
+				nextFresh := w.repeatFresh
+				w.repeat, w.repeatFresh = false, false
+				w.scheduleRefresh(nextFresh)
 			}
 		})
 	}()
