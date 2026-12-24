@@ -12,10 +12,10 @@ import (
 )
 
 // File events are untrusted hints. Only Refresh can supply device identities.
-func listen(ctx context.Context, path string, notify func()) {
+func listen(ctx context.Context, path string, hintsOnly bool, notify func()) {
 	for ctx.Err() == nil {
 		watcher, err := mygo.WatchFiles(ctx, path, mygo.FileWatchOptions{
-			HintsOnly: true, Debounce: 160 * time.Millisecond, MaxDelay: 600 * time.Millisecond,
+			HintsOnly: hintsOnly, Debounce: 160 * time.Millisecond, MaxDelay: 600 * time.Millisecond,
 		})
 		if err == nil {
 			for ctx.Err() == nil {
@@ -36,9 +36,21 @@ func listen(ctx context.Context, path string, notify func()) {
 
 func (d *Desktop) startListeners(parent context.Context) context.CancelFunc {
 	ctx, stop := context.WithCancel(parent)
-	for _, path := range []string{"/Volumes", "/dev", d.opsDir, d.configDir} {
-		if path != "" {
-			go listen(ctx, path, d.notifyChange)
+	// Keep /Volumes and /dev hints-only (avoid statting mounted volumes or
+	// large device trees). Diff local state dirs against their startup snapshot
+	// so macOS FSEvents creation replays from just before start do not trigger
+	// spurious startup rescans.
+	for _, target := range []struct {
+		path      string
+		hintsOnly bool
+	}{
+		{"/Volumes", true},
+		{"/dev", true},
+		{d.opsDir, false},
+		{d.configDir, false},
+	} {
+		if target.path != "" {
+			go listen(ctx, target.path, target.hintsOnly, d.notifyChange)
 		}
 	}
 	return stop
