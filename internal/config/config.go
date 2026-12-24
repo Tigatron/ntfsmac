@@ -22,6 +22,7 @@ type Config struct {
 	CLIDefaultReadOnly   bool   `json:"cli_default_read_only"`
 	DefaultFSDriver      string `json:"default_fs_driver"`
 	PreservePrivateRelay bool   `json:"preserve_private_relay"`
+	AutoOpenFinder       bool   `json:"auto_open_finder"`
 }
 
 func Default() Config {
@@ -52,6 +53,7 @@ func (c *Config) Setting(key string, value *string) (any, error) {
 	flag := map[string]*bool{
 		"allow_cli_mutations": &c.AllowCLIMutations, "confirm_cli_mutations": &c.ConfirmCLIMutations,
 		"cli_default_read_only": &c.CLIDefaultReadOnly, "preserve_private_relay": &c.PreservePrivateRelay,
+		"auto_open_finder": &c.AutoOpenFinder,
 	}[key]
 	if flag == nil || value != nil && *value != "true" && *value != "false" {
 		return nil, os.ErrInvalid
@@ -157,7 +159,7 @@ func (e AuditEntry) valid() bool {
 	}
 	switch e.Action {
 	case "mount", "unmount", "unmount-all", "teardown", "install-cli-shim", "uninstall-cli-shim",
-		"stage-runtime", "remove-dependencies", "uninstall-helper", "bless-helper", "exit-helper":
+		"stage-runtime", "remove-dependencies", "uninstall-helper", "bless-helper", "exit-helper", "set-ds-store-policy":
 	default:
 		return false
 	}

@@ -59,6 +59,8 @@ type Snapshot struct {
 	Pinned     bool                                  `json:"pinned"`
 	Version    string                                `json:"version"`
 	Fault      string                                `json:"fault"`
+
+	DSStoreNetworkDisabled bool `json:"ds_store_network_disabled"`
 }
 
 type Desktop struct {
@@ -69,6 +71,7 @@ type Desktop struct {
 	configDir    string
 	opsDir       string
 	shimOpts     shim.InspectOptions
+	defaults     config.DefaultsRunner
 	demo, pinned bool
 	sample       demoState
 
@@ -157,7 +160,9 @@ func (d *Desktop) Refresh(ctx context.Context) Snapshot {
 	if s.Demo {
 		s.Diagnose, s.ShimStatus = sample.health, sample.shim
 		s.Ops = sample.operations()
+		s.DSStoreNetworkDisabled = sample.dsStoreNetworkDisabled
 	} else {
+		s.DSStoreNetworkDisabled = d.defaults.DSStoreNetworkDisabled(ctx)
 		s.ShimStatus = shim.Inspect(d.shimOpts)
 		if d.configDir != "" {
 			if s.Audit, err = config.RecentAudit(d.configDir, 10); err != nil {

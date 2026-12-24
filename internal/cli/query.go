@@ -101,20 +101,21 @@ func (d Deps) diagnose(ctx context.Context, cfg config.Config) (any, string, *Er
 	health := d.XPC.Diagnose(ctx)
 	bridge, helper, fda, exists := health.Bridge, health.Helper, health.FDA, health.RuntimeExists
 	version := macOSVersion()
+	disabled := d.Defaults.DSStoreNetworkDisabled(ctx)
 	data := map[string]any{
 		"arch": runtime.GOARCH, "macos_version": version, "version": identity.Version,
 		"runtime_exists": exists, "shim": s.State, "path_shadowed": s.ShadowedBy != "",
 		"config": cfg, "active_ops": active, "ops_available": opsErr == nil,
-		"bridge": bridge, "helper": helper, "fda": fda,
+		"bridge": bridge, "helper": helper, "fda": fda, "ds_store_network_disabled": disabled,
 	}
-	text := fmt.Sprintf("NTFSGo %s  macOS %s  %s\nruntime %t  shim %s  shadowed %t  active ops %d\nbridge %s  helper %s  FDA %s\n%s",
-		identity.Version, version, runtime.GOARCH, exists, s.State, s.ShadowedBy != "", active, bridge, helper, fda, configText(cfg))
+	text := fmt.Sprintf("NTFSGo %s  macOS %s  %s\nruntime %t  shim %s  shadowed %t  active ops %d\nbridge %s  helper %s  FDA %s\nds_store_network_disabled=%t\n%s",
+		identity.Version, version, runtime.GOARCH, exists, s.State, s.ShadowedBy != "", active, bridge, helper, fda, disabled, configText(cfg))
 	return data, text, nil
 }
 
 func configText(c config.Config) string {
-	return fmt.Sprintf("allow_cli_mutations=%t\nconfirm_cli_mutations=%t\ncli_default_read_only=%t\ndefault_fs_driver=%s\npreserve_private_relay=%t",
-		c.AllowCLIMutations, c.ConfirmCLIMutations, c.CLIDefaultReadOnly, c.DefaultFSDriver, c.PreservePrivateRelay)
+	return fmt.Sprintf("allow_cli_mutations=%t\nconfirm_cli_mutations=%t\ncli_default_read_only=%t\ndefault_fs_driver=%s\npreserve_private_relay=%t\nauto_open_finder=%t",
+		c.AllowCLIMutations, c.ConfirmCLIMutations, c.CLIDefaultReadOnly, c.DefaultFSDriver, c.PreservePrivateRelay, c.AutoOpenFinder)
 }
 
 func (d Deps) settings(args []string, cfg config.Config) (any, string, *Error) {

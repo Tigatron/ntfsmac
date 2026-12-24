@@ -105,6 +105,23 @@ STUB
   [[ "$output" == *"--nfs-options soft,nosuid,nodev"* ]] || false
   [[ "$output" != *"--nfs-options soft,ro"* ]] || false
   [[ "$output" != *",ro"* ]]
+  [[ "$output" != *"nobrowse"* ]]
+}
+
+@test "--no-browse adds one fixed NFS option without sending a credential" {
+  run "$SCRIPT" disk91s1 --no-browse < /dev/null
+  [ "$status" -eq 0 ]
+  grep -Fx 'mount /dev/disk91s1 --net-helper vmnet --nfs-options soft,nosuid,nodev,rsize=1048576,wsize=1048576,readahead=16,nobrowse' "$CALL_LOG"
+  [ ! -e "$STUB_DIR/backend.digest" ]
+  run "$SCRIPT" disk91s1 --no-browse=hard
+  [ "$status" -ne 0 ]
+}
+
+@test "BitLocker keeps stdin separate from --no-browse and --read-only" {
+  run "$SCRIPT" --bitlocker-credential-stdin --read-only --no-browse disk91s1 <<< 'fixture-key'
+  [ "$status" -eq 0 ]
+  grep -Fx 'mount /dev/disk91s1 --net-helper vmnet --nfs-options soft,ro,nosuid,nodev,rsize=1048576,wsize=1048576,readahead=16,nobrowse' "$CALL_LOG"
+  builtin printf '%s' 'fixture-key' | /usr/bin/shasum -a 256 | cmp - "$STUB_DIR/backend.digest"
 }
 
 @test "--read-only appends ro to --nfs-options, client-side enforcement" {

@@ -51,6 +51,7 @@ type Drive struct {
 	MountPoint    string      `json:"mount_point"`
 	Access        string      `json:"access"` // off, ro, rw, locked, unknown
 	Managed       bool        `json:"managed"`
+	NoBrowse      bool        `json:"no_browse,omitempty"`
 	Protected     bool        `json:"protected"`
 	Verified      bool        `json:"verified"`
 	HasIdentity   bool        `json:"-"`
@@ -93,6 +94,7 @@ func AttachOps(listing *Listing, records []ops.Record) {
 type Mount struct {
 	Source, Path, Format string
 	ReadOnly             bool
+	NoBrowse             bool
 	Bytes, Free          uint64
 	HasFree              bool
 	sessionDevice        string // Independently paired by anylinuxfs status for vmnet IP sources.
@@ -406,8 +408,8 @@ func ManagedMount(mounts []Mount, target string) (string, bool, error) {
 func fingerprint(d Drive) string {
 	// Include state and path so a stale "open" or "unmount" action cannot
 	// silently apply after drive replacement, relocation or a mode change.
-	text := fmt.Sprintf("%q/%q/%q/%d/%q/%q/%q/%q/%q/%t/%t/%t/%t", d.ID, d.Name, d.Format, d.Bytes,
-		d.Identity.Kind, d.Identity.Value, d.SessionToken, d.Access, d.MountPoint, d.Managed, d.Protected, d.Verified, d.ParentOnly)
+	text := fmt.Sprintf("%q/%q/%q/%d/%q/%q/%q/%q/%q/%t/%t/%t/%t/%t", d.ID, d.Name, d.Format, d.Bytes,
+		d.Identity.Kind, d.Identity.Value, d.SessionToken, d.Access, d.MountPoint, d.Managed, d.NoBrowse, d.Protected, d.Verified, d.ParentOnly)
 	digest := sha256.Sum256([]byte(text))
 	return fmt.Sprintf("%x", digest[:16])
 }
@@ -450,6 +452,7 @@ func probe(c candidate, v info, mounts []Mount, mountsOK bool) (Drive, bool) {
 		d.Access = "unknown"
 	case m.Path != "":
 		d.Managed = managed
+		d.NoBrowse = m.NoBrowse
 		d.MountPoint = m.Path
 		d.Access = "rw"
 		if m.ReadOnly {

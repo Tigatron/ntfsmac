@@ -8,7 +8,57 @@ import (
 	"testing"
 
 	"github.com/Tigatron/ntfsgo/internal/xpc"
+	"golang.org/x/sys/unix"
 )
+
+func TestScanNoBrowseNFS(t *testing.T) {
+	// The mount(8) line comes from getfsstat, including MNT_DONTBROWSE.
+	// 172.27.1.2:/mnt/ntfsgo-disk6s1 on /Volumes/WorkDrive (nfs, nodev, nosuid, nobrowse, mounted by user)
+	const id, path = "disk6s1", "/Volumes/WorkDrive"
+	r := &reader{
+		list: p(t, diskList{[]diskNode{{DeviceIdentifier: "disk6", Partitions: []diskNode{
+			{DeviceIdentifier: id, Content: "Windows_NTFS"},
+		}}}}),
+		info: map[string][]byte{id: p(t, info{DeviceIdentifier: id, ParentWholeDisk: "disk6", Internal: physicalFlag(false),
+			VirtualOrPhysical: "Physical", FilesystemType: "ntfs", VolumeUUID: uuid})},
+	}
+	var row unix.Statfs_t
+	copy(row.Mntfromname[:], "172.27.1.2:/mnt/ntfsgo-"+id)
+	copy(row.Mntonname[:], path)
+	copy(row.Fstypename[:], "nfs")
+	for _, tc := range []struct {
+		name, access string
+		flags        uint32
+		noBrowse     bool
+	}{
+		{"rw/browsable", "rw", 0, false},
+		{"rw/nobrowse", "rw", unix.MNT_DONTBROWSE, true},
+		{"ro/browsable", "ro", unix.MNT_RDONLY, false},
+		{"ro/nobrowse", "ro", unix.MNT_RDONLY | unix.MNT_DONTBROWSE, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row.Flags = unix.MNT_NODEV | unix.MNT_NOSUID | tc.flags
+			m := mountFromStatfs(row)
+			if m.ReadOnly != (tc.access == "ro") || m.NoBrowse != tc.noBrowse {
+				t.Fatalf("flags %#x: %+v", row.Flags, m)
+			}
+			r.mounts = []Mount{m}
+			confirmFallbacks(r.mounts, func() ([]byte, error) {
+				return []byte("/dev/" + id + " on " + path + " (ntfs-3g, mounted by user) VM[cpus: 2, ram: 512 MiB]\n"), nil
+			})
+			drives := scan(t, r).Drives
+			if len(drives) != 1 || !drives[0].Managed || drives[0].Access != tc.access || drives[0].NoBrowse != tc.noBrowse ||
+				drives[0].MountPoint != path || !drives[0].Allows("unmount") {
+				t.Fatal(drives)
+			}
+			for _, target := range []string{id, path} {
+				if got := ResolveUnmount(r.mounts, target); got.State != Managed || got.Device != id || got.Mount != r.mounts[0] {
+					t.Fatal(got)
+				}
+			}
+		})
+	}
+}
 
 func TestStandaloneRegistryToken(t *testing.T) {
 	const id = "disk91s1"

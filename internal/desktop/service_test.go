@@ -98,6 +98,12 @@ printf '{"ok":true,"data":%s}\n' "$data"
 		t.Fatal(err)
 	}
 	return &Desktop{reader: r, client: xpc.Client{BridgePath: bridge}, configDir: dir, opsDir: filepath.Join(dir, "ops"),
+		defaults: func(_ context.Context, args ...string) ([]byte, error) {
+			if !slices.Equal(args, []string{"read", "com.apple.desktopservices", "DSDontWriteNetworkStores"}) {
+				t.Fatalf("unexpected defaults call: %q", args)
+			}
+			return nil, os.ErrNotExist
+		},
 		shimOpts: shim.InspectOptions{PathEnv: dir, ShimPath: filepath.Join(dir, "ntfsgo")}}, r
 }
 func first(t *testing.T, d *Desktop) DriveView {
@@ -173,6 +179,45 @@ func TestUnidentifiedMountCannotReachHelper(t *testing.T) {
 	}
 	if _, err := d.Act(t.Context(), device, v.Fingerprint, "unmount", ""); !errors.Is(err, volume.ErrChanged) || len(calls(t, d)) != 0 {
 		t.Fatal("unmount without a media identity", err)
+	}
+}
+
+func TestAutoOpenFinder(t *testing.T) {
+	for _, tc := range []struct {
+		action, before, after string
+	}{
+		{"mount", "off", "rw"}, {"mountReadOnly", "off", "ro"},
+		{"remountReadWrite", "ro", "rw"}, {"remountReadOnly", "rw", "ro"},
+	} {
+		for _, enabled := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/enabled=%t", tc.action, enabled), func(t *testing.T) {
+				d, r := fixture(t, tc.before)
+				if enabled {
+					if _, err := d.UpdateConfig(t.Context(), "auto_open_finder", "true"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				v := first(t, d)
+				r.next = []medium{disk(tc.before)}
+				if strings.HasPrefix(tc.action, "remount") {
+					r.next = append(r.next, disk("off"))
+				}
+				final := disk(tc.after)
+				final.mounts[0].Path = mountPath + " 2"
+				r.next = append(r.next, final)
+				var opened []string
+				d.open = func(_ context.Context, path string) error {
+					opened = append(opened, path)
+					return errors.New("Finder unavailable")
+				}
+				if _, err := d.Act(t.Context(), device, v.Fingerprint, tc.action, ""); err != nil {
+					t.Fatal(err)
+				}
+				if enabled && !slices.Equal(opened, []string{final.mounts[0].Path}) || !enabled && len(opened) != 0 {
+					t.Fatalf("unexpected Finder calls: %q", opened)
+				}
+			})
+		}
 	}
 }
 
@@ -289,6 +334,76 @@ func TestSnapshotConfigAndRemoval(t *testing.T) {
 	got := calls(t, d)
 	if len(got) != 2 || got[0].Action != "remove-dependencies" || got[1].Action != "uninstall-helper" {
 		t.Fatal(got)
+	}
+}
+
+func TestDSStorePolicy(t *testing.T) {
+	d, _ := fixture(t, "off")
+	ctx := t.Context()
+	var disabled, fail bool
+	var writes []string
+	hints := 0
+	d.changed = func() { hints++ }
+	d.defaults = func(ctx context.Context, args ...string) ([]byte, error) {
+		if slices.Equal(args, []string{"read", "com.apple.desktopservices", "DSDontWriteNetworkStores"}) {
+			return fmt.Append(nil, disabled), nil
+		}
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) > 3*time.Second || len(args) != 5 ||
+			!slices.Equal(args[:4], []string{"write", "com.apple.desktopservices", "DSDontWriteNetworkStores", "-bool"}) {
+			t.Fatal(deadline, args)
+		}
+		writes = append(writes, args[4])
+		if fail {
+			return nil, errors.New("private-output")
+		}
+		disabled = args[4] == "true"
+		return []byte("private-output"), nil
+	}
+	if d.Refresh(ctx).DSStoreNetworkDisabled || len(writes) != 0 {
+		t.Fatal("refresh changed Finder preferences")
+	}
+	for i, want := range []bool{true, false} {
+		result, err := d.SetDSStoreNetworkDisabled(ctx, want)
+		if err != nil || !strings.Contains(result.Message, "重启访达") || d.Refresh(ctx).DSStoreNetworkDisabled != want || hints != i+1 {
+			t.Fatal(result, err, hints)
+		}
+	}
+	fail = true
+	if _, err := d.SetDSStoreNetworkDisabled(ctx, true); err == nil || strings.Contains(err.Error(), "private-output") || hints != 2 {
+		t.Fatal(err, hints)
+	}
+	s := d.Refresh(ctx)
+	if s.DSStoreNetworkDisabled || !slices.Equal(writes, []string{"true", "false", "true"}) || len(s.Audit) != 2 {
+		t.Fatal(writes, s.Audit)
+	}
+	for _, e := range s.Audit {
+		if e.Action != "set-ds-store-policy" || e.Source != "gui" || e.ResultCode != "OK" || e.Device != "" || e.Mode != "" {
+			t.Fatal(e)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(d.configDir, "audit.jsonl")); err != nil || strings.Contains(string(b), "private-output") {
+		t.Fatal("unexpected audit contents", err)
+	}
+}
+
+func TestDemoDSStorePolicy(t *testing.T) {
+	d := newDesktop(true)
+	d.defaults = func(context.Context, ...string) ([]byte, error) {
+		t.Fatal("demo reached defaults")
+		return nil, nil
+	}
+	hints := 0
+	d.changed = func() { hints++ }
+	if d.Refresh(t.Context()).DSStoreNetworkDisabled {
+		t.Fatal("unexpected demo default")
+	}
+	for i, disabled := range []bool{true, false} {
+		r, err := d.SetDSStoreNetworkDisabled(t.Context(), disabled)
+		s := d.Refresh(t.Context())
+		if err != nil || !strings.Contains(r.Message, "演示模式") || s.DSStoreNetworkDisabled != disabled || hints != i+1 || len(s.Audit) != 0 {
+			t.Fatal(r, err, hints)
+		}
 	}
 }
 

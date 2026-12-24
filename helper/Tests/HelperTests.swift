@@ -249,6 +249,20 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     #expect(runner.calls[0].arguments == ["mount", "disk2s1", "--fs-driver", "ntfs-3g", "--credential-required-error"])
 }
 
+@Test func noBrowseKeepsReadOnlyAndBitLockerStdin() async {
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
+    let (data, error) = await awaitReply { reply in
+        service.mountWithOptions(device: "disk91s1", driver: "ntfs-3g", mountPoint: nil, readOnly: true,
+                                 noBrowse: true, recoveryKey: "fixture-key", source: "cli", opID: "test-nobrowse",
+                                 callerPID: 42, authorization: testAuth(), reply: reply)
+    }
+    #expect(data != nil && error == nil)
+    #expect(runner.pipedInputs == ["fixture-key\n"])
+    #expect(runner.calls.first?.arguments == ["mount", "disk91s1", "--fs-driver", "ntfs-3g", "--read-only",
+                                             "--no-browse", "--bitlocker-credential-stdin"])
+}
+
 @Test func bitLockerRecoveryKeyUsesStdinAndNeverArgv() async {
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)

@@ -154,12 +154,33 @@ func (d Deps) mutate(ctx context.Context, o options, cfg config.Config, opID str
 		driver = target.Driver(driver)
 		plan["device"], plan["mode"], plan["driver"] = target.ID, audit.Mode, driver
 		if target.Managed {
-			if o.idempotent && (readOnly && target.Access == "ro" || !readOnly && target.Access == "rw") {
+			if !o.idempotent {
+				return nil, "", failure("ERR_ALREADY_MOUNTED")
+			}
+			modeMatches := readOnly && target.Access == "ro" || !readOnly && target.Access == "rw"
+			if modeMatches && target.NoBrowse == o.noBrowse {
 				noOp = true
 				plan["already_mounted"], plan["requires_auth"] = true, false
+				plan["no_browse"] = target.NoBrowse
+				if o.dryRun {
+					plan["dry_run"] = true
+				}
 				return plan, target.ID + " 已按请求模式挂载。", nil
 			}
-			return nil, "", failure("ERR_ALREADY_MOUNTED")
+			e := failure("ERR_ALREADY_MOUNTED")
+			e.Hint = "--idempotent 要求读写模式和 --no-browse 选项均与当前挂载一致。"
+			switch {
+			case o.noBrowse && !target.NoBrowse:
+				e.Message = "当前卷已按可浏览模式挂载。请先卸载，再使用 --no-browse 重新挂载。"
+			case !o.noBrowse && target.NoBrowse:
+				e.Message = "当前卷已按隐藏模式挂载。请先卸载，重新挂载时省略 --no-browse。"
+			default:
+				e.Message = "当前卷的读写模式与请求不符。请先卸载，再按所需模式重新挂载。"
+			}
+			return nil, "", e
+		}
+		if o.dryRun {
+			plan["no_browse"] = o.noBrowse
 		}
 		if !target.Allows(action) {
 			return nil, "", failure("ERR_MEDIA_CHANGED")
@@ -169,6 +190,7 @@ func (d Deps) mutate(ctx context.Context, o options, cfg config.Config, opID str
 		}
 		mount = target.MountRequest(opts, driver, readOnly)
 		mount.MountPoint = o.mountPoint
+		mount.NoBrowse = o.noBrowse
 	} else {
 		mounts, err := d.Reader.Mounts()
 		if err != nil {

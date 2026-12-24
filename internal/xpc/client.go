@@ -42,6 +42,7 @@ type Request struct {
 	Driver            string         `json:"driver,omitempty"`
 	MountPoint        string         `json:"mount_point,omitempty"`
 	ReadOnly          *bool          `json:"read_only,omitempty"`
+	NoBrowse          bool           `json:"no_browse,omitempty"`
 	RecoveryKey       string         `json:"recovery_key,omitempty"`
 	Target            string         `json:"target,omitempty"`
 	Targets           []string       `json:"targets,omitempty"`
@@ -292,6 +293,7 @@ type MountRequest struct {
 	Device, Driver, MountPoint  string
 	ExpectedToken, ExpectedUUID string
 	ReadOnly                    *bool
+	NoBrowse                    bool   `json:"no_browse,omitempty"`
 	RecoveryKey                 string `json:"-"`
 }
 
@@ -326,7 +328,7 @@ func (c Client) Mount(ctx context.Context, m MountRequest) (MutationResult, erro
 	}
 	return c.mutate(ctx, m.MutationOptions, Request{Action: "mount", Device: m.Device, Driver: m.Driver,
 		MountPoint: m.MountPoint, ReadOnly: m.ReadOnly, ExpectedToken: m.ExpectedToken, ExpectedUUID: m.ExpectedUUID,
-		RecoveryKey: m.RecoveryKey})
+		NoBrowse: m.NoBrowse, RecoveryKey: m.RecoveryKey})
 }
 
 func (c Client) Unmount(ctx context.Context, target string, opts MutationOptions) (MutationResult, error) {

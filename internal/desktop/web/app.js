@@ -4,7 +4,8 @@ import { settings, system } from './settings.js'
 import { preflight } from './preflight.js'
 
 const root = $('#app')
-const tray = new URL(location.href).searchParams.get('view') === 'popover'
+const params = new URLSearchParams(location.search)
+const tray = params.get('view') === 'popover' || params.get('mode') === 'tray'
 const scheme = matchMedia('(prefers-color-scheme: dark)')
 function appearance() {
   const prefs = window.mygo.preferences
@@ -116,8 +117,8 @@ function draw(force = false) {
   warning.replaceChildren()
   if (s.fault) warning.append(div('caution-strip', icon('warning'), s.fault))
   showProgress(ops)
-  const key = JSON.stringify([page, s.demo, page === 'settings' ? [s.config, s.shim_status, s.audit] : page === 'preflight' ? [] :
-    [selected, s.drives, s.security, s.diagnose, ops]])
+  const key = JSON.stringify([page, s.demo, page === 'settings' ? [s.config, s.shim_status, s.audit, s.ds_store_network_disabled] : page === 'preflight' ? [] :
+    [selected, s.drives, s.security, s.diagnose, ops, page === 'system' && s.ds_store_network_disabled]])
   if (force || key !== lastView) {
     dismiss()
     lastView = key

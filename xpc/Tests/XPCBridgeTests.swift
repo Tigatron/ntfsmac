@@ -146,11 +146,12 @@ private final class LocalHelper: NSObject, NSXPCListenerDelegate {
     }
 
     @Test func confirmationPrecedesAuthorizationAndUsesExactTarget() {
-        let bytes = Data(#"{"action":"mount","device":"disk42s1","source":"cli","op_id":"id-9","caller_pid":41,"read_only":false,"confirm_target":true,"target_summary":{"label":"中文","size_text":"1TB"}}"#.utf8)
+        let bytes = Data(#"{"action":"mount","device":"disk42s1","source":"cli","op_id":"id-9","caller_pid":41,"read_only":false,"no_browse":true,"confirm_target":true,"target_summary":{"label":"中文","size_text":"1TB"}}"#.utf8)
         let result = Bridge.handle(bytes, session: { true }, confirm: { request in
             #expect(request.opId == "id-9" && request.callerPid == 41)
             #expect(request.targetSummary?.label == "中文" && request.targetSummary?.sizeText == "1TB")
             #expect(request.readOnly == false)
+            #expect(request.noBrowse == true)
             return false
         })
         #expect(result.error?.code == "ERR_AUTH_CANCELLED")

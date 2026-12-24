@@ -51,7 +51,7 @@ source "$SCRIPT_DIR/../lib/interactive-select.sh"
 source "$SCRIPT_DIR/../lib/security-transaction.sh"
 
 usage() {
-  echo "usage: mount.sh [--fs-driver ntfs-3g|ntfs3] [--read-only] [--ignore-permissions] [--preserve-private-relay] [--bitlocker-credential-stdin] <device> [mount_point]" >&2
+  echo "usage: mount.sh [--fs-driver ntfs-3g|ntfs3] [--read-only] [--no-browse] [--ignore-permissions] [--preserve-private-relay] [--bitlocker-credential-stdin] <device> [mount_point]" >&2
 }
 
 # Read into the caller's unexported recovery_key. Bound the entire stream to one byte
@@ -67,14 +67,14 @@ read_mount_credential() {
 # Scope the key and signal trap to one mount. Only _run_bitlocker_backend sets
 # ALFS_PASSPHRASE at exec time. --key-file would copy a file into the guest.
 run_mount_with_stdin_credential() (
-  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}"
+  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" no_browse="${6:-}"
   local recovery_key=""
   if ! read_mount_credential; then
     echo "mount: invalid or empty BitLocker password or recovery key" >&2
     return 1
   fi
   trap 'exit 130' HUP INT TERM
-  run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "$recovery_key"
+  run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "$recovery_key" "$no_browse"
   local result=$?
   unset recovery_key
   return "$result"
@@ -100,7 +100,7 @@ cmd_mount() {
   # runtime status source is fail-closed: reconciliation preserves all existing anchors/routes.
   security_reconcile </dev/null >/dev/null || true
 
-  local fs_driver="" device="" mount_point="" read_only="" ignore_perms="" recovery_key_stdin="" credential_required_error=""
+  local fs_driver="" device="" mount_point="" read_only="" no_browse="" ignore_perms="" recovery_key_stdin="" credential_required_error=""
   local -a positional=()
 
   while [[ $# -gt 0 ]]; do
@@ -112,6 +112,10 @@ cmd_mount() {
         ;;
       --fs-driver=*)
         fs_driver="${1#*=}"
+        shift
+        ;;
+      --no-browse)
+        no_browse="1"
         shift
         ;;
       --read-only)
@@ -257,7 +261,7 @@ cmd_mount() {
   fi
 
   if [[ -n "$recovery_key_stdin" ]]; then
-    if run_mount_with_stdin_credential "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms"; then
+    if run_mount_with_stdin_credential "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "$no_browse"; then
       security_apply_for_mount "$device" || \
         echo "security_overall=unknown reason=SECURITY_TRANSACTION_FAILED" >&2
       echo "mount: $device mounted"
@@ -306,7 +310,7 @@ cmd_mount() {
       local entered_key=""
       read -s -r -p "Enter BitLocker password or recovery key for $device: " entered_key
       echo "" >&2
-      if printf '%s\n' "$entered_key" | run_mount_with_stdin_credential "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms"; then
+      if printf '%s\n' "$entered_key" | run_mount_with_stdin_credential "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "$no_browse"; then
         unset entered_key
         security_apply_for_mount "$device" || \
           echo "security_overall=unknown reason=SECURITY_TRANSACTION_FAILED" >&2
@@ -319,7 +323,7 @@ cmd_mount() {
     fi
   fi
 
-  if run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms"; then
+  if run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "" "$no_browse"; then
     # anylinuxfs currently owns private-link creation and the host NFS mount as one operation, so
     # Option A applies/measures protection immediately after the kernel mount but before this
     # wrapper publishes "mounted". A failed proof remains visible and never becomes a green state.

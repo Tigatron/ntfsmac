@@ -20,6 +20,8 @@ type demoState struct {
 	shim    shim.Status
 	syncing bool
 	started time.Time
+
+	dsStoreNetworkDisabled bool
 }
 
 func examples() demoState {

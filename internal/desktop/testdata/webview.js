@@ -5,12 +5,22 @@ const calls = []
 let copied
 const locked = { device: 'disk82s1', name: '保险箱', format: 'BitLocker', access: 'locked', actions: ['mountReadOnly'] }
 const snapshot = { drives: [{ ...locked, device: 'disk81s1', name: '另一块盘' }], updated: Date.now(),
-  shim_status: { state: 'missing' }, config: {}, security: {}, ops: [] }
+  shim_status: { state: 'missing' }, config: { auto_open_finder: false, default_fs_driver: 'ntfs-3g' },
+  ds_store_network_disabled: false, diagnose: {}, security: {}, ops: [] }
 window.mygo = {
   preferences: {}, on: (name, handler) => { events[name] = handler },
   call: async (method, ...args) => {
     if (method === 'Desktop.Refresh') return structuredClone(snapshot)
     if (method === 'Desktop.OpenMainWindow') { calls.push(args); return }
+    if (method === 'Desktop.UpdateConfig' && args[0] === 'auto_open_finder') {
+      snapshot.config.auto_open_finder = args[1] === 'true'
+      return structuredClone(snapshot.config)
+    }
+    if (method === 'Desktop.SetDSStoreNetworkDisabled') {
+      check(typeof args[0] === 'boolean', 'network policy requires a boolean')
+      snapshot.ds_store_network_disabled = args[0]
+      return { message: '已模拟更新网络卷偏好' }
+    }
     if (method === 'Desktop.CopyText') { copied = args[0]; return '模拟复制' }
     throw new Error('unexpected native call ' + method)
   },
@@ -41,6 +51,23 @@ async function testDesktop() {
   const tab = params.get('tab'), device = params.get('device')
   await events.refresh()
   events.command({ tab: 'settings', device: '' })
+  const finder = () => $('[role="switch"][aria-label="挂载后自动在访达中打开"]')
+  const stores = () => $('[role="switch"][aria-label="禁止访达在网络卷写入 .DS_Store"]')
+  check(finder().getAttribute('aria-checked') === 'false' && stores().getAttribute('aria-checked') === 'false', 'unexpected switch defaults')
+  finder().click()
+  await events.refresh()
+  check(snapshot.config.auto_open_finder && finder().getAttribute('aria-checked') === 'true', 'Finder toggle not saved')
+  stores().click()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  check(snapshot.ds_store_network_disabled && stores().getAttribute('aria-checked') === 'true', 'network store toggle not refreshed')
+  events.command({ tab: 'system', device: '' })
+  const policy = [...document.querySelectorAll('.set-row')].find(r => r.textContent.includes('网络卷 .DS_Store 抑制'))
+  check(policy?.textContent.includes('已开启') && !policy.querySelector('button'), 'network policy is not read-only')
+  snapshot.ds_store_network_disabled = false
+  await events.refresh()
+  check($('.v2-content').textContent.includes('未开启'), 'stale network store diagnosis')
+  events.command({ tab: 'settings', device: '' })
+  check(stores().getAttribute('aria-checked') === 'false', 'stale network store switch')
   $('.v2-fold-btn').click()
   const checkMissing = () => {
     check(!$('.v2-drive-row[aria-current="page"]') && !$('.v2-actions'), 'fell back to another disk')

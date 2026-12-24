@@ -31,14 +31,14 @@ Go dependencies can be linked into the binaries that use them. Include the licen
 | [golang.org/x/text](https://pkg.go.dev/golang.org/x/text) | [BSD-3-Clause](https://go.googlesource.com/text/+/refs/heads/master/LICENSE) | Unicode handling in Go Core |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | [BSD-3-Clause](https://go.googlesource.com/sys/+/refs/heads/master/LICENSE) | Operating system interfaces for Go Core |
 | [howett.net/plist](https://pkg.go.dev/howett.net/plist@v1.0.1) | [BSD-2-Clause](https://github.com/DHowett/go-plist/blob/v1.0.1/LICENSE) | Decode diskutil property lists in Go Core |
-| [github.com/egoist/mygo v1.0.0-beta.12](https://github.com/egoist/mygo/tree/v1.0.0-beta.12) | MIT | Embedded desktop, tray and native window integration |
+| [github.com/egoist/mygo v1.0.0-beta.15](https://github.com/egoist/mygo/tree/v1.0.0-beta.15) | MIT | Embedded desktop, tray and native window integration |
 | [github.com/ebitengine/purego v0.11.1](https://github.com/ebitengine/purego/tree/v0.11.1) | Apache-2.0 | Native calls through MyGo |
 | [github.com/cloudflare/circl v1.6.2](https://github.com/cloudflare/circl/tree/v1.6.2) | BSD-3-Clause | Transitive MyGo dependency |
-| [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto), [x/image](https://pkg.go.dev/golang.org/x/image), [x/net](https://pkg.go.dev/golang.org/x/net) | BSD-3-Clause | Transitive Go modules pinned in `go.mod` |
+| [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto), [x/image](https://pkg.go.dev/golang.org/x/image) | BSD-3-Clause | Transitive Go modules pinned in `go.mod` |
 
 Redistributors are responsible for the licenses of all artifacts they ship, including transitive dependencies. Verify each release's exact sources, licenses and notices. A link to an upstream repository alone does not discharge a corresponding-source obligation.
 
-### MyGo v1.0.0-beta.12
+### MyGo v1.0.0-beta.15
 
 ```text
 MIT License

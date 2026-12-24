@@ -58,18 +58,22 @@ func (Darwin) Mounts() ([]Mount, error) {
 		}
 		var out []Mount
 		for _, m := range rows[:n] {
-			row := Mount{Source: unix.ByteSliceToString(m.Mntfromname[:]),
-				Path: unix.ByteSliceToString(m.Mntonname[:]), Format: unix.ByteSliceToString(m.Fstypename[:]),
-				ReadOnly: m.Flags&unix.MNT_RDONLY != 0}
-			if bs := uint64(m.Bsize); bs > 0 && m.Blocks > 0 && m.Blocks <= math.MaxUint64/bs && m.Bavail <= m.Blocks {
-				row.Bytes, row.Free, row.HasFree = m.Blocks*bs, m.Bavail*bs, true
-			}
-			out = append(out, row)
+			out = append(out, mountFromStatfs(m))
 		}
 		confirmFallbacks(out, runtimeStatus)
 		return out, nil
 	}
 	return nil, errors.New("mount table changed")
+}
+
+func mountFromStatfs(m unix.Statfs_t) Mount {
+	row := Mount{Source: unix.ByteSliceToString(m.Mntfromname[:]),
+		Path: unix.ByteSliceToString(m.Mntonname[:]), Format: unix.ByteSliceToString(m.Fstypename[:]),
+		ReadOnly: m.Flags&unix.MNT_RDONLY != 0, NoBrowse: m.Flags&unix.MNT_DONTBROWSE != 0}
+	if bs := uint64(m.Bsize); bs > 0 && m.Blocks > 0 && m.Blocks <= math.MaxUint64/bs && m.Bavail <= m.Blocks {
+		row.Bytes, row.Free, row.HasFree = m.Blocks*bs, m.Bavail*bs, true
+	}
+	return row
 }
 
 // Only query the installed, root-owned runtime. No PATH search or user override

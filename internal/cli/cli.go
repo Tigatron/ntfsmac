@@ -27,6 +27,7 @@ type Deps struct {
 	ConfigDir string
 	OpsDir    string
 	Shim      shim.InspectOptions
+	Defaults  config.DefaultsRunner
 }
 
 type Error struct {

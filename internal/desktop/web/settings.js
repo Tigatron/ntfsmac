@@ -36,16 +36,19 @@ export function settings(s, ui) {
     s.config = await call('UpdateConfig', key, String(value))
     toast(s.demo ? '已更新示例设置' : '设置已即时生效')
   }
+  function switchRow(label, help, checked, onClick) {
+    const control = button(label, onClick)
+    control.className = 'v2-switch'
+    control.setAttribute('role', 'switch')
+    control.setAttribute('aria-checked', checked)
+    control.replaceChildren(span('v2-switch-knob'))
+    return row(label, help, control)
+  }
   function toggle(key, label, help) {
-    const control = button(label, async btn => {
+    return switchRow(label, help, s.config[key], async btn => {
       await save(key, !s.config[key])
       btn.setAttribute('aria-checked', s.config[key])
     })
-    control.className = 'v2-switch'
-    control.setAttribute('role', 'switch')
-    control.setAttribute('aria-checked', s.config[key])
-    control.replaceChildren(span('v2-switch-knob'))
-    return row(label, help, control)
   }
   const driver = segmented([['ntfs-3g', 'ntfs-3g 推荐'], ['ntfs3', 'ntfs3']], s.config.default_fs_driver, v => save('default_fs_driver', v))
   const environment = div('', row('默认 NTFS 驱动', '下次挂载生效。ext 卷由系统自动选择对应驱动。', driver),
@@ -61,6 +64,10 @@ export function settings(s, ui) {
       button(owned ? '修复 / 重装' : '安装 CLI…', install, 'primary sm'), owned && button('仅卸载 CLI', remove, 'secondary sm'))),
     s.shim_status.shadowed_by && row('PATH 中存在更早的同名命令', s.shim_status.shadowed_by),
     row('支持 --json、--jsonl 和 --dry-run', '适用于终端和本地 Agent。', button('复制调用示例', () => copy('ntfsgo list --json'), 'text-link sm', 'copy'))),
+  section('folder', '桌面防干扰', null,
+    toggle('auto_open_finder', '挂载后自动在访达中打开', '从工作台或菜单栏挂载成功后，打开该卷。'),
+    switchRow('禁止访达在网络卷写入 .DS_Store', '影响当前用户的所有网络卷。重启访达或重新登录后生效。',
+      s.ds_store_network_disabled, () => ui.mutate('SetDSStoreNetworkDisabled', !s.ds_store_network_disabled))),
   section('shield', 'Agent 与 CLI 安全策略', span('foot-note-sm', '每次变更均需单独授权'),
     toggle('allow_cli_mutations', '允许 CLI / Agent 发起挂载与卸载', '关闭后仍能执行只读查询和文件名预检。'),
     toggle('confirm_cli_mutations', 'CLI 变更前显示目标核对框', '在系统授权前确认卷名、设备和访问模式。'),
@@ -85,7 +92,9 @@ export function system(s, ui) {
     row('特权助手', 'io.github.tigatron.ntfsgo.helper', status(h.helper)),
     row('共享运行时', h.runtime_exists ? '已找到运行时目录' : '尚未部署', button('安装或修复助手…', () => ui.mutate('SetupHelper'), 'primary sm')),
     row('完全磁盘访问权限', statusLabel(h.fda), button('打开系统设置', () => call('OpenSystemSettingsFDA'), 'secondary sm', 'window', s.demo)),
-    row('命令行入口', s.shim_status.shadowed_by ? `PATH 优先命中 ${s.shim_status.shadowed_by}` : shimLabel(s), button('管理 CLI', () => ui.go('settings'), 'text-link sm'))),
+    row('命令行入口', s.shim_status.shadowed_by ? `PATH 优先命中 ${s.shim_status.shadowed_by}` : shimLabel(s), button('管理 CLI', () => ui.go('settings'), 'text-link sm')),
+    row('网络卷 .DS_Store 抑制', '可在「设置」的「桌面防干扰」中更改。',
+      span('v2-quiet-status', dot(s.ds_store_network_disabled ? 'ok' : 'muted'), s.ds_store_network_disabled ? '已开启' : '未开启'))),
   section('shield', '挂载会话安全状态', null, ...(sessions.length ? sessions : [row('暂无受管卷', '挂载后显示独立助手核验的网络隔离状态。')])),
   section('terminal', '近期操作', null, ...(ops.length ? ops : [row('当前没有进行中的操作', '这里只显示近期进度，历史记录可在设置中查看。')])),
   div('v2-foot-note', icon('info'), `${ops.length ? (s.ops || []).filter(live).length : 0} 项进行中 · 摘要不含卷名、UUID、路径或凭据。`))

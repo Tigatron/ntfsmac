@@ -218,6 +218,37 @@ func TestWinPathAndKernelNFS(t *testing.T) {
 		})
 	}
 }
+
+func TestDriveMountOptions(t *testing.T) {
+	const id, path = "disk91s1", "/Volumes/WorkDrive"
+	c := candidate{diskNode{DeviceIdentifier: id}, "disk91"}
+	v := info{Internal: physicalFlag(false), VirtualOrPhysical: "Physical", DeviceIdentifier: id, FilesystemType: "ntfs", VolumeUUID: uuid}
+	for _, m := range []Mount{
+		{Source: id + ".local:/mnt/data", Format: "nfs", Path: path},
+		{Source: "/dev/" + id, Format: "ntfs", Path: path},
+	} {
+		managed := m.Format == "nfs"
+		for _, access := range []string{"rw", "ro"} {
+			t.Run(m.Format+"/"+access, func(t *testing.T) {
+				m.ReadOnly = access == "ro"
+				m.NoBrowse = false
+				visible, ok := probe(c, v, []Mount{m}, true)
+				if !ok || visible.NoBrowse || visible.Access != access || visible.Managed != managed {
+					t.Fatal(visible)
+				}
+				m.NoBrowse = true
+				hidden, ok := probe(c, v, []Mount{m}, true)
+				if !ok || !hidden.NoBrowse || hidden.Access != access || hidden.Managed != managed || hidden.Allows("unmount") != managed {
+					t.Fatal(hidden)
+				}
+				if hidden.Token == visible.Token {
+					t.Fatal("changing only nobrowse left the snapshot token valid")
+				}
+			})
+		}
+	}
+}
+
 func TestBadMountStateIsNotActionable(t *testing.T) {
 	c := candidate{diskNode{DeviceIdentifier: "disk7"}, "disk7"}
 	v := info{Internal: physicalFlag(false), VirtualOrPhysical: "Physical", DeviceIdentifier: "disk7", FilesystemType: "ntfs", VolumeName: "\u202e数据\n卷"}

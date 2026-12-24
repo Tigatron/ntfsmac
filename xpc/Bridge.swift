@@ -13,7 +13,7 @@ struct Request: Decodable {
     let targets: [String]?
     let driver, mountPoint, recoveryKey, source, opId: String?
     let callerPid: Int32?
-    let write, readOnly, noAuthPrompt, confirmTarget: Bool?
+    let write, readOnly, noBrowse, noAuthPrompt, confirmTarget: Bool?
     let forceBackup, restoreBackup, alsoStageRuntime: Bool?
     let targetSummary: Target?
 

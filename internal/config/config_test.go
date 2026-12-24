@@ -18,7 +18,7 @@ func TestDefaultsAndPrivateAtomicSave(t *testing.T) {
 		t.Fatal(dir, err)
 	}
 	c, err := Load(dir)
-	if err != nil || c != (Config{true, true, true, "ntfs-3g", false}) {
+	if err != nil || c != (Config{true, true, true, "ntfs-3g", false, false}) {
 		t.Fatal(c, err)
 	}
 	c.DefaultFSDriver, c.PreservePrivateRelay = "ntfs3", true
@@ -47,7 +47,7 @@ func TestDefaultsAndPrivateAtomicSave(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"confirm_cli_mutations":false}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Load(dir); err != nil || got != (Config{true, false, true, "ntfs-3g", false}) {
+	if got, err := Load(dir); err != nil || got != (Config{true, false, true, "ntfs-3g", false, false}) {
 		t.Fatal(got, err)
 	}
 }

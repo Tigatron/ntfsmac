@@ -326,6 +326,7 @@ public struct CommandResult: Codable, Sendable {
     /// only thing that can *also* force read-only, independent of this flag).
     func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void)
     func mountWithContext(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+    func mountWithOptions(device: String, driver: String, mountPoint: String?, readOnly: Bool, noBrowse: Bool, recoveryKey: String?, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void)
     func unmountWithContext(target: String, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void)
     func unmountAllWithContext(targets: [String], source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void)
     func installCLIShim(forceBackup: Bool, authorization: Data, reply: @escaping (Data?, String?) -> Void)
@@ -706,12 +707,18 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     }
 
     public func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
-        mountWithContext(device: device, driver: driver, mountPoint: mountPoint, readOnly: readOnly,
-                         recoveryKey: recoveryKey, source: "gui", opID: UUID().uuidString,
-                           callerPID: NSXPCConnection.current()?.processIdentifier ?? -1, authorization: authorization, reply: reply)
+        mountWithOptions(device: device, driver: driver, mountPoint: mountPoint, readOnly: readOnly,
+                         noBrowse: false, recoveryKey: recoveryKey, source: "gui", opID: UUID().uuidString,
+                         callerPID: NSXPCConnection.current()?.processIdentifier ?? -1, authorization: authorization, reply: reply)
     }
 
     public func mountWithContext(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        mountWithOptions(device: device, driver: driver, mountPoint: mountPoint, readOnly: readOnly,
+                         noBrowse: false, recoveryKey: recoveryKey, source: source, opID: opID,
+                         callerPID: callerPID, authorization: authorization, reply: reply)
+    }
+
+    public func mountWithOptions(device: String, driver: String, mountPoint: String?, readOnly: Bool, noBrowse: Bool, recoveryKey: String?, source: String, opID: String, callerPID: Int32, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
         guard authorize(.mount, authorization, reply: reply) else { return }
         guard let origin = OpsSource(rawValue: source), OpsStateRecord.validID(opID) else {
             reply(nil, "rejected: invalid operation context")
@@ -749,6 +756,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             args.append(contentsOf: ["--fs-driver", fsDriver.rawValue])
         }
         if readOnly { args.append("--read-only") }
+        if noBrowse { args.append("--no-browse") }
         let executable = "\(runtimePrefix)/bin/ntfsgo"
         record.phase = .bootingVM
         record.updatedAt = Date().ISO8601Format()

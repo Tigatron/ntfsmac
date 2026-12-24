@@ -83,6 +83,12 @@ func fixture(t *testing.T, format string) (Deps, *fakeReader) {
 	r.info = encode(t, child)
 	dir := t.TempDir()
 	return Deps{Reader: r, ConfigDir: t.TempDir(), OpsDir: t.TempDir(),
+		Defaults: func(_ context.Context, args ...string) ([]byte, error) {
+			if strings.Join(args, " ") != "read com.apple.desktopservices DSDontWriteNetworkStores" {
+				t.Fatalf("unexpected defaults call: %q", args)
+			}
+			return []byte("1\n"), nil
+		},
 		Shim: shim.InspectOptions{ShimPath: filepath.Join(dir, "ntfsgo"), PathEnv: dir, AppExecutable: "/fixture"}}, r
 }
 
@@ -246,6 +252,22 @@ printf '{"ok":true,"data":%s}\n' "$data"`)
 	invoke(t, d, "ERR_UNREADABLE", "status")
 }
 
+func TestDiagnoseNetworkStores(t *testing.T) {
+	d, _ := fixture(t, "ntfs")
+	if data := invoke(t, d, "", "diagnose").Data; data["ds_store_network_disabled"] != true {
+		t.Fatal(data)
+	}
+	out, _, status := runOutput(t, d, "diagnose")
+	if status != 0 || !strings.Contains(out, "ds_store_network_disabled=true") || !strings.Contains(out, "auto_open_finder=false") {
+		t.Fatal(out)
+	}
+	d.Defaults = func(context.Context, ...string) ([]byte, error) { return nil, os.ErrNotExist }
+	if data := invoke(t, d, "", "diagnose").Data; data["ds_store_network_disabled"] != false {
+		t.Fatal(data)
+	}
+	invoke(t, d, "ERR_INVALID_ARGS", "config", "set", "ds_store_network_disabled", "true")
+}
+
 func TestStatusDuringDeviceHandoff(t *testing.T) {
 	d, r := fixture(t, "ntfs")
 	r.list = encode(t, map[string]any{"AllDisksAndPartitions": []any{}})
@@ -263,7 +285,7 @@ func TestStatusDuringDeviceHandoff(t *testing.T) {
 func TestSettingsAndMutationPolicy(t *testing.T) {
 	d, reader := fixture(t, "ntfs")
 	values := map[string]any{"allow_cli_mutations": false, "confirm_cli_mutations": false, "cli_default_read_only": false,
-		"default_fs_driver": "ntfs3", "preserve_private_relay": true}
+		"default_fs_driver": "ntfs3", "preserve_private_relay": true, "auto_open_finder": true}
 	for key, value := range values {
 		invoke(t, d, "", "config", "set", key, fmt.Sprint(value))
 		invoke(t, d, "ERR_INVALID_ARGS", "config", "set", key, "1")
@@ -271,7 +293,7 @@ func TestSettingsAndMutationPolicy(t *testing.T) {
 			t.Fatal(key, v, value)
 		}
 	}
-	if len(invoke(t, d, "", "config", "get").Data) != 5 {
+	if len(invoke(t, d, "", "config", "get").Data) != len(values) {
 		t.Fatal("unexpected configuration keys")
 	}
 	for _, args := range [][]string{{"get", "other"}, {"set", "unknown", "true"}, {"set", "allow_cli_mutations", "TRUE"},

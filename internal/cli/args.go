@@ -12,7 +12,7 @@ import (
 
 const usage = `ntfsgo list [--json]
 ntfsgo status [device] [--json]
-ntfsgo mount <device> [--read-only | --read-write] [--fs-driver ntfs-3g|ntfs3]
+ntfsgo mount <device> [--read-only | --read-write] [--no-browse] [--fs-driver ntfs-3g|ntfs3]
     [--uuid <id>] [--mount-point /Volumes/<name>] [--bitlocker-credential-stdin]
     [--idempotent] [--dry-run] [--no-auth-prompt] [--json | --jsonl]
 ntfsgo unmount <device | /Volumes/name> [--idempotent] [--dry-run] [--no-auth-prompt] [--json | --jsonl]
@@ -45,6 +45,7 @@ type options struct {
 	args                          []string
 	json, jsonl, includeSafe      bool
 	readOnly, readWrite, stdinKey bool
+	noBrowse                      bool
 	idempotent, dryRun, noAuth    bool
 	forceBackup, restoreBackup    bool
 }
@@ -119,6 +120,8 @@ func parse(args []string) (options, *Error) {
 			o.readOnly = true
 		case mount && arg == "--read-write":
 			o.readWrite = true
+		case mount && arg == "--no-browse":
+			o.noBrowse = true
 		case mount && arg == "--bitlocker-credential-stdin":
 			o.stdinKey = true
 		case mount && (arg == "--uuid" || arg == "--mount-point" || arg == "--fs-driver"):

@@ -61,6 +61,80 @@ func expectBridge(t *testing.T, fields ...string) xpc.Client {
 	return bridge(t, body.String())
 }
 
+func TestNoBrowseMount(t *testing.T) {
+	d, _ := fixture(t, "ntfs")
+	for _, enabled := range []bool{false, true} {
+		args := []string{"mount", device, "--dry-run"}
+		if enabled {
+			args = append(args, "--no-browse")
+		}
+		if plan := invoke(t, d, "", args...).Data; plan["no_browse"] != enabled || plan["mode"] != "read-only" || plan["dry_run"] != true {
+			t.Fatal(plan)
+		}
+	}
+	d.XPC = expectBridge(t, `"action":"mount"`, `"read_only":false`, `"no_browse":true`)
+	invoke(t, d, "", "mount", device, "--no-browse", "--read-write")
+	invoke(t, d, "ERR_INVALID_ARGS", "unmount", device, "--no-browse")
+	invoke(t, d, "ERR_INVALID_ARGS", "mount", device, "--no-browse=hard")
+}
+
+func TestStatusNoBrowse(t *testing.T) {
+	d, r := fixture(t, "ntfs")
+	for _, hidden := range []bool{false, true} {
+		r.mounts = []volume.Mount{{Source: device + ".local:/mnt/data", Format: "nfs", Path: point, NoBrowse: hidden}}
+		data := invoke(t, d, "", "status", device).Data
+		value, present := data["no_browse"]
+		if data["managed"] != true || present != hidden || present && value != true {
+			t.Fatal(data)
+		}
+	}
+}
+
+func TestIdempotentMountNoBrowse(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		noBrowse   bool
+		flags      []string
+		mismatch   string
+	}{
+		{"ro/browsable", "read-only", false, nil, ""},
+		{"ro/hide", "read-only", false, []string{"--no-browse"}, "可浏览"},
+		{"ro/show", "read-only", true, nil, "省略 --no-browse"},
+		{"ro/hidden", "read-only", true, []string{"--no-browse"}, ""},
+		{"rw/browsable", "read-write", false, []string{"--read-write"}, ""},
+		{"rw/hide", "read-write", false, []string{"--read-write", "--no-browse"}, "可浏览"},
+		{"rw/show", "read-write", true, []string{"--read-write"}, "省略 --no-browse"},
+		{"rw/hidden", "read-write", true, []string{"--read-write", "--no-browse"}, ""},
+		{"ro/request-rw", "read-only", true, []string{"--read-write", "--no-browse"}, "读写模式"},
+		{"rw/request-ro", "read-write", true, []string{"--no-browse"}, "读写模式"},
+	} {
+		for _, dryRun := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/dryRun=%t", tc.name, dryRun), func(t *testing.T) {
+				d, r := fixture(t, "ntfs")
+				r.mounts = []volume.Mount{{Source: device + ".local:/mnt/data", Format: "nfs", Path: point,
+					ReadOnly: tc.mode == "read-only", NoBrowse: tc.noBrowse}}
+				args := append([]string{"mount", device, "--idempotent"}, tc.flags...)
+				if dryRun {
+					args = append(args, "--dry-run")
+				}
+				if tc.mismatch != "" {
+					got := invoke(t, d, "ERR_ALREADY_MOUNTED", args...)
+					if got.Data["already_mounted"] == true || !strings.Contains(got.Error.Message, tc.mismatch) ||
+						!strings.Contains(got.Error.Message, "先卸载") || !strings.Contains(got.Error.Hint, "--no-browse") {
+						t.Fatalf("data=%v error=%+v", got.Data, got.Error)
+					}
+					return
+				}
+				plan := invoke(t, d, "", args...).Data
+				if plan["already_mounted"] != true || plan["requires_auth"] != false || plan["no_browse"] != tc.noBrowse ||
+					(plan["dry_run"] == true) != dryRun || plan["mode"] != tc.mode {
+					t.Fatal(plan)
+				}
+			})
+		}
+	}
+}
+
 func TestMountRequestAndPolicy(t *testing.T) {
 	d, _ := fixture(t, "ntfs")
 	d.XPC = expectBridge(t, `"action":"mount"`, `"read_only":true`, `"confirm_target":true`, `"driver":"ntfs-3g"`, `"label":"`+label+`"`,

@@ -82,7 +82,7 @@ _run_bitlocker_backend() {
   ALFS_PASSPHRASE="$credential" exec "$ANYLINUXFS_BIN" "$@" >/dev/null 2>&1
 }
 
-# run_anylinuxfs_mount <device> <fs_driver> [mount_point] [read_only] [ignore_perms] [credential]
+# run_anylinuxfs_mount <device> <fs_driver> [mount_point] [read_only] [ignore_perms] [credential] [no_browse]
 # <device> must already be validate_device()-checked by the caller — this function does
 # not re-validate. Only this function ever prepends "/dev/" (L6: raw /dev/-prefixed
 # input is rejected upstream; this is our own controlled construction, not user input).
@@ -113,7 +113,7 @@ run_anylinuxfs_mount() {
     return 1
   fi
 
-  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" credential="${6:-}"
+  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" credential="${6:-}" no_browse="${7:-}"
   local disk_ident="/dev/${device}"
 
   # Validate the exact runtime contract before changing the host's current mount state.
@@ -149,6 +149,7 @@ run_anylinuxfs_mount() {
   # would allow any unprivileged local user to execute it as root on macOS.
   # Without nodev, character or block device nodes could be interpreted from untrusted mounts.
   nfs_opts="$nfs_opts,nosuid,nodev,rsize=1048576,wsize=1048576,readahead=16"
+  [[ -n "$no_browse" ]] && nfs_opts+=",nobrowse"
   args+=(--nfs-options "$nfs_opts")
   [[ -n "$fs_driver" ]] && args+=(-t "$fs_driver")
   [[ -n "$ignore_perms" ]] && args+=(--ignore-permissions)

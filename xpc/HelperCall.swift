@@ -114,8 +114,9 @@ extension Bridge {
         case "fda-check": proxy.checkFDA { @Sendable granted in reply.finish(.success(.init(granted: granted))) }
         case "security-status": proxy.securityStatus(device: request.device!, reply: complete)
         case "mount":
-            proxy.mountWithContext(device: request.device!, driver: request.driver ?? "ntfs-3g", mountPoint: request.mountPoint,
-                                   readOnly: request.readOnly ?? true, recoveryKey: request.recoveryKey, source: request.origin,
+            proxy.mountWithOptions(device: request.device!, driver: request.driver ?? "ntfs-3g", mountPoint: request.mountPoint,
+                                   readOnly: request.readOnly ?? true, noBrowse: request.noBrowse ?? false,
+                                   recoveryKey: request.recoveryKey, source: request.origin,
                                    opID: opID, callerPID: pid, authorization: authorization, reply: complete)
         case "unmount":
             proxy.unmountWithContext(target: (request.target ?? request.device)!, source: request.origin, opID: opID,

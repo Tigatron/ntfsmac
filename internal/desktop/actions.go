@@ -170,6 +170,9 @@ func (d *Desktop) Act(ctx context.Context, id, token, action, recoveryKey string
 			return ActionResult{}, errors.New("卷仍为只读。请检查介质保护和 Windows 关机状态。")
 		}
 		if current.Access == "ro" && readOnly || current.Access == "rw" && !readOnly {
+			if cfg.AutoOpenFinder && d.open != nil {
+				_ = d.open(ctx, current.MountPoint)
+			}
 			return ActionResult{result.Message}, nil
 		}
 	}
@@ -178,6 +181,34 @@ func (d *Desktop) Act(ctx context.Context, id, token, action, recoveryKey string
 
 func sameMedium(a, b volume.Drive) bool {
 	return a.ID == b.ID && a.Identity == b.Identity && a.SessionToken == b.SessionToken && a.Format == b.Format
+}
+
+// SetDSStoreNetworkDisabled changes a per-user Finder preference only on explicit request.
+func (d *Desktop) SetDSStoreNetworkDisabled(ctx context.Context, disabled bool) (ActionResult, error) {
+	d.actMu.Lock()
+	defer d.actMu.Unlock()
+	if d.isDemo() {
+		d.mu.Lock()
+		d.sample.dsStoreNetworkDisabled = disabled
+		d.mu.Unlock()
+		d.notifyChange()
+		return ActionResult{"演示模式：已切换网络卷 .DS_Store 抑制状态。"}, nil
+	}
+	if d.configDir == "" {
+		return ActionResult{}, errors.New("无法访问用户配置目录，已取消更改。")
+	}
+	start := time.Now()
+	if err := d.defaults.SetDSStoreNetworkDisabled(ctx, disabled); err != nil {
+		return ActionResult{}, errors.New("无法更新当前用户的网络卷 .DS_Store 偏好。")
+	}
+	message := "已更新当前用户的网络卷 .DS_Store 偏好，重启访达或重新登录后生效。"
+	entry := config.AuditEntry{Source: "gui", Action: "set-ds-store-policy", OpID: rand.Text(),
+		ResultCode: "OK", DurationMS: time.Since(start).Milliseconds()}
+	if config.AppendAudit(d.configDir, entry) != nil {
+		message += "未能保存审计记录。"
+	}
+	d.notifyChange()
+	return ActionResult{message}, nil
 }
 
 func (d *Desktop) InstallCLIShim(ctx context.Context, forceBackup bool) (ShimActionResult, error) {
