@@ -26,29 +26,66 @@ func lampColor(access string) s.Color {
 	}
 }
 
+// The painters only read these shapes. Keep the viewBox coordinates at full precision.
+var (
+	iconBody  = ui.MustParsePath("M3 23 7.5 7Q8 4 12 4H28Q32 4 32.5 7L37 23V27Q37 31 33 31H7Q3 31 3 27Z")
+	iconLid   = ui.MustParsePath("M3.7 22 8 7Q8.6 4.6 12 4.6H28Q31.4 4.6 32 7L36.3 22Q35.6 20.2 33 20.2H7Q4.4 20.2 3.7 22Z")
+	iconSlope = ui.MustParsePath("M9 8 6 18H34L31 8Z")
+	// A centered stroke follows the SVG rectangle, including its circular
+	// corners. Painter.Border would inset the stroke and snap the bounds.
+	iconFront = ui.MustParsePath("M7.6 20.8H32.4a3.3 3.3 0 0 1 3.3 3.3v2.1a3.3 3.3 0 0 1-3.3 3.3H7.6a3.3 3.3 0 0 1-3.3-3.3v-2.1a3.3 3.3 0 0 1 3.3-3.3Z")
+	iconLight = new(ui.Path).Circle(30, 25, 1.9)
+
+	hardwareBody   = ui.MustParsePath("M21 109L41 38Q44 24 61 24H174Q191 24 194 38L214 109V121Q214 134 199 134H36Q21 134 21 121Z")
+	hardwareTop    = ui.MustParsePath("M21 108L41 37Q44 24 61 24H174Q191 24 194 37L214 108Q212 101 200 101H35Q24 101 21 108Z")
+	hardwareRim    = ui.MustParsePath("M22 107L42 37Q45 25 61 25H174Q190 25 193 37L213 107")
+	hardwareSlot   = ui.MustParsePath("M24 110Q24 101.5 36 101.5H199Q211 101.5 211 110V121Q211 131 199 131H36Q24 131 24 121Z")
+	cable          = ui.MustParsePath("M85 155H205Q250 155 250 112V71")
+	cableHighlight = ui.MustParsePath("M85 153H205Q248 153 248 112V71")
+	cableTip       = ui.MustParsePath("M250 19V11m-10 12-6-7m26 7 6-7")
+
+	hardwareCuts, hardwareHighlights = lidGrooves()
+
+	hardwareLid   = lidGradient("b2bfcc", "9aa9b7")
+	unpluggedLid  = lidGradient("c5cdd8", "b0bac6")
+	hardwareSide  = ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{hardwareStop(0, "697788"), hardwareStop(.05, "cfd8e2"), hardwareStop(.16, "8b9bae"), hardwareStop(.74, "c3cdd7"), hardwareStop(.95, "768799"), hardwareStop(1, "637486")}}
+	hardwareFront = ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{hardwareStop(0, "1b2433"), hardwareStop(.22, "3f4d61"), hardwareStop(.76, "2a3547"), hardwareStop(1, "18202d")}}
+)
+
+func hardwareStop(at float32, hex string) ui.GradientStop {
+	return ui.GradientStop{At: at, Color: s.Hex(hex)}
+}
+
+func lidGradient(start, end string) ui.LinearGradient {
+	return ui.LinearGradient{Angle: 132, Stops: []ui.GradientStop{hardwareStop(0, start), hardwareStop(.34, "f7fafd"), hardwareStop(.64, "e5ebf1"), hardwareStop(1, end)}}
+}
+
+func lidGrooves() (*ui.Path, *ui.Path) {
+	// Painter.Line is axis-aligned. Keep the lid's perspective in the paths.
+	var cuts, highlights ui.Path
+	for i := range 15 {
+		x1 := 17 + .9*(72+6.4*float32(i))
+		cuts.MoveTo(x1, 46).LineTo(x1-7.65, 86)
+		highlights.MoveTo(x1+1.26, 46).LineTo(x1+1.26-7.65, 86)
+	}
+	return &cuts, &highlights
+}
+
 // Preserve the 40×36 viewBox centered in the tray's 30×28 slot. Draw at
 // display scale from the original vector paths.
 func nativeDriveIcon(access string, height float32) ui.Element {
 	lamp := lampColor(access)
-	body := ui.MustParsePath("M3 23 7.5 7Q8 4 12 4H28Q32 4 32.5 7L37 23V27Q37 31 33 31H7Q3 31 3 27Z")
-	lid := ui.MustParsePath("M3.7 22 8 7Q8.6 4.6 12 4.6H28Q31.4 4.6 32 7L36.3 22Q35.6 20.2 33 20.2H7Q4.4 20.2 3.7 22Z")
-	slope := ui.MustParsePath("M9 8 6 18H34L31 8Z")
-	// A centered stroke follows the SVG rectangle, including its circular
-	// corners. Painter.Border would inset the stroke and snap the bounds.
-	front := ui.MustParsePath("M7.6 20.8H32.4a3.3 3.3 0 0 1 3.3 3.3v2.1a3.3 3.3 0 0 1-3.3 3.3H7.6a3.3 3.3 0 0 1-3.3-3.3v-2.1a3.3 3.3 0 0 1 3.3-3.3Z")
-	var light ui.Path
-	light.Circle(30, 25, 1.9)
 	return ui.Box().Style(s.Width(height*30/28), s.Height(height), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		k := min(r.W/40, r.H/36)
 		p.Transform(ui.Matrix{A: k, D: k, X: r.X + (r.W-40*k)/2, Y: r.Y + (r.H-36*k)/2}, func() {
-			p.FillPath(body, s.Hex("a8b5c5"))
-			p.StrokePath(body, .85, s.Hex("6d7d90"))
-			p.FillPath(lid, s.Hex("dde4ec"))
-			p.FillPath(slope, s.Hex("f0f4f8"))
-			p.FillPath(front, s.Hex("324256"))
-			p.StrokePath(front, 1, s.Hex("f5f9fb"))
+			p.FillPath(iconBody, s.Hex("a8b5c5"))
+			p.StrokePath(iconBody, .85, s.Hex("6d7d90"))
+			p.FillPath(iconLid, s.Hex("dde4ec"))
+			p.FillPath(iconSlope, s.Hex("f0f4f8"))
+			p.FillPath(iconFront, s.Hex("324256"))
+			p.StrokePath(iconFront, 1, s.Hex("f5f9fb"))
 			p.Fill(ui.Rect{X: 7, Y: 24, W: 7, H: 2.3}, s.Hex("132336"), 1.2)
-			p.FillPath(&light, lamp)
+			p.FillPath(iconLight, lamp)
 		})
 	})
 }
@@ -58,21 +95,13 @@ func nativeDriveIcon(access string, height float32) ui.Element {
 // SVG filters and keep the two contact distances independent of scale.
 func nativeHardware(access string, width float32, unplugged bool) ui.Element {
 	w, h, x, y := float32(227), float32(155), float32(4), float32(8)
-	lidStart, lidEnd := "b2bfcc", "9aa9b7"
+	lid := hardwareLid
 	shade, soft, groove, glint := float32(.18), float32(.24), float32(.26), float32(.62)
 	if unplugged {
 		w, h, x, y = 306, 185, 0, 0
-		lidStart, lidEnd = "c5cdd8", "b0bac6"
+		lid = unpluggedLid
 		shade, soft, groove, glint = .10, .14, .14, .42
 	}
-	stop := func(at float32, hex string) ui.GradientStop { return ui.GradientStop{At: at, Color: s.Hex(hex)} }
-	lid := ui.LinearGradient{Angle: 132, Stops: []ui.GradientStop{stop(0, lidStart), stop(.34, "f7fafd"), stop(.64, "e5ebf1"), stop(1, lidEnd)}}
-	side := ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{stop(0, "697788"), stop(.05, "cfd8e2"), stop(.16, "8b9bae"), stop(.74, "c3cdd7"), stop(.95, "768799"), stop(1, "637486")}}
-	front := ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{stop(0, "1b2433"), stop(.22, "3f4d61"), stop(.76, "2a3547"), stop(1, "18202d")}}
-	body := ui.MustParsePath("M21 109L41 38Q44 24 61 24H174Q191 24 194 38L214 109V121Q214 134 199 134H36Q21 134 21 121Z")
-	top := ui.MustParsePath("M21 108L41 37Q44 24 61 24H174Q191 24 194 37L214 108Q212 101 200 101H35Q24 101 21 108Z")
-	rim := ui.MustParsePath("M22 107L42 37Q45 25 61 25H174Q190 25 193 37L213 107")
-	slot := ui.MustParsePath("M24 110Q24 101.5 36 101.5H199Q211 101.5 211 110V121Q211 131 199 131H36Q24 131 24 121Z")
 	lamp := lampColor(access)
 	return ui.Box().Style(s.Width(width), s.Height(width*h/w), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		k := r.W / w
@@ -83,23 +112,16 @@ func nativeHardware(access string, width float32, unplugged bool) ui.Element {
 			for _, left := range []float32{45, 164} {
 				p.Fill(ui.Rect{X: left, Y: 129, W: 26, H: 8}, s.Hex("2b3547"), 3)
 			}
-			p.FillPathGradient(body, side)
-			p.StrokePath(body, .8, s.Hex("627080"))
-			p.FillPathGradient(top, lid)
-			p.StrokePath(rim, 1.4, s.RGBA(255, 255, 255, .82))
-			// Painter.Line is axis-aligned. Keep the lid's perspective in the paths.
-			var cuts, highlights ui.Path
-			for i := range 15 {
-				x1 := 17 + .9*(72+6.4*float32(i))
-				cuts.MoveTo(x1, 46).LineTo(x1-7.65, 86)
-				highlights.MoveTo(x1+1.26, 46).LineTo(x1+1.26-7.65, 86)
-			}
-			p.StrokePath(&cuts, .99, s.RGBA(17, 31, 51, groove))
-			p.StrokePath(&highlights, 1.17, s.RGBA(255, 255, 255, glint))
-			p.FillPathGradient(slot, front)
-			p.StrokePath(slot, 1.25, s.Hex("eaf2f8"))
+			p.FillPathGradient(hardwareBody, hardwareSide)
+			p.StrokePath(hardwareBody, .8, s.Hex("627080"))
+			p.FillPathGradient(hardwareTop, lid)
+			p.StrokePath(hardwareRim, 1.4, s.RGBA(255, 255, 255, .82))
+			p.StrokePath(hardwareCuts, .99, s.RGBA(17, 31, 51, groove))
+			p.StrokePath(hardwareHighlights, 1.17, s.RGBA(255, 255, 255, glint))
+			p.FillPathGradient(hardwareSlot, hardwareFront)
+			p.StrokePath(hardwareSlot, 1.25, s.Hex("eaf2f8"))
 			bay := ui.Rect{X: 29, Y: 106, W: 177, H: 20}
-			p.FillGradient(bay, front, 6)
+			p.FillGradient(bay, hardwareFront, 6)
 			p.Border(bay, s.Hex("172337"), .8, 6)
 			port := ui.Rect{X: 40, Y: 112, W: 36, H: 9.5}
 			p.Fill(port, s.Hex("111c2d"), 4.75)
@@ -111,13 +133,13 @@ func nativeHardware(access string, width float32, unplugged bool) ui.Element {
 			p.Fill(ui.Rect{X: 175, Y: 114.5, W: 15, H: 3.5}, lamp, 1.75)
 			if unplugged {
 				p.Transform(ui.Translation(19, 4), func() {
-					p.StrokePath(ui.MustParsePath("M85 155H205Q250 155 250 112V71"), 10, s.Hex("6d7887").Alpha(.76))
-					p.StrokePath(ui.MustParsePath("M85 153H205Q248 153 248 112V71"), 4.5, s.Hex("9aa4b2").Alpha(.76))
+					p.StrokePath(cable, 10, s.Hex("6d7887").Alpha(.76))
+					p.StrokePath(cableHighlight, 4.5, s.Hex("9aa4b2").Alpha(.76))
 					p.FillGradient(ui.Rect{X: 41, Y: 146, W: 21, H: 18}, lid, 4)
-					p.FillGradient(ui.Rect{X: 55, Y: 142, W: 39, H: 26}, front, 7)
-					p.FillGradient(ui.Rect{X: 241, Y: 30, W: 18, H: 25}, side, 4)
-					p.FillGradient(ui.Rect{X: 237, Y: 46, W: 26, H: 38}, front, 7)
-					p.StrokePath(ui.MustParsePath("M250 19V11m-10 12-6-7m26 7 6-7"), 2.5, s.Hex("7a869d").Alpha(.76))
+					p.FillGradient(ui.Rect{X: 55, Y: 142, W: 39, H: 26}, hardwareFront, 7)
+					p.FillGradient(ui.Rect{X: 241, Y: 30, W: 18, H: 25}, hardwareSide, 4)
+					p.FillGradient(ui.Rect{X: 237, Y: 46, W: 26, H: 38}, hardwareFront, 7)
+					p.StrokePath(cableTip, 2.5, s.Hex("7a869d").Alpha(.76))
 				})
 			}
 		})
