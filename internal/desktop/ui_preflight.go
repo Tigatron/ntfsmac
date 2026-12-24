@@ -16,14 +16,15 @@ import (
 // The two sources are independent: a slow directory scan cannot replace a
 // paste, and an earlier paste cannot publish after a subsequent edit.
 type preflightState struct {
-	mode        *ui.Signal[int]
-	text        *ui.Signal[string]
-	dir         *ui.Signal[*preflight.DirReport]
-	paste       *ui.Signal[*preflight.Analysis]
-	includeSafe *ui.Signal[bool]
-	scanning    *ui.Signal[string]
-	cancel      func()
-	version     uint64
+	mode           *ui.Signal[int]
+	text           *ui.Signal[string]
+	dir            *ui.Signal[*preflight.DirReport]
+	paste          *ui.Signal[*preflight.Analysis]
+	includeSafe    *ui.Signal[bool]
+	scanning       *ui.Signal[string]
+	closeAfterPick bool
+	cancel         func()
+	version        uint64
 }
 
 func newPreflightState() preflightState {
@@ -79,6 +80,11 @@ func (c *mainController) scanDirectory(sample bool) {
 				return
 			}
 			p.scanning.Set("")
+			if p.closeAfterPick {
+				p.closeAfterPick = false
+				c.closeWindow()
+				return
+			}
 			if err != nil {
 				c.notify(err.Error(), true)
 				return

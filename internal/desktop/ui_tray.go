@@ -67,6 +67,10 @@ func (c *trayController) act(d DriveView, action string) {
 				return
 			}
 			c.pending.Set(trayAction{})
+			// OnShow will refresh the popover if the action outlives it.
+			if window.WindowHidden().Peek() || (c.visible != nil && !c.visible()) {
+				return
+			}
 			if err != nil {
 				c.notify(err.Error(), true)
 			} else {

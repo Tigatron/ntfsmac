@@ -289,6 +289,29 @@ func TestNativeTrayActions(t *testing.T) {
 	trayText(t, tt, "NTFS · 只读")
 }
 
+func TestNativeTrayHiddenCompletion(t *testing.T) {
+	d := newDesktop(true)
+	c, tt := trayTester(t, d, d.Refresh(t.Context()))
+	before := c.snapshot.Peek()
+	func() {
+		d.actMu.Lock()
+		defer d.actMu.Unlock()
+		trayClick(t, tt, "安全卸载")
+		trayClick(t, tt, "确认卸载")
+		tt.SetWindowHidden(true)
+	}()
+	settleTray(t, tt, c)
+	if c.snapshot.Peek() != before || c.toast.Peek().text != "" {
+		t.Fatal("hidden tray refreshed or showed feedback")
+	}
+	tt.SetWindowHidden(false)
+	tt.Key(ui.Cmd, ui.KeyR)
+	settleTray(t, tt, c)
+	if c.snapshot.Peek().Drives[0].Managed {
+		t.Fatal("reopened tray missed the completed unmount")
+	}
+}
+
 func TestNativeTrayProtectsTarget(t *testing.T) {
 	d := newDesktop(true)
 	snap := d.Refresh(t.Context())

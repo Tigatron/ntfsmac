@@ -599,6 +599,37 @@ func TestNativeMainPreflight(t *testing.T) {
 	}
 }
 
+func TestNativeMainDefersCloseDuringPicker(t *testing.T) {
+	d, _ := fixture(t, "off")
+	release := make(chan struct{})
+	d.pickDir = func(ctx context.Context) ([]string, error) {
+		select {
+		case <-release:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	c := newMainController(t.Context(), d)
+	c.apply(d.Refresh(t.Context()), false)
+	destroyed := 0
+	c.hide = func() { t.Error("hid the picker parent") }
+	c.destroy = func() { destroyed++ }
+	tt := ui.NewTester(c.render, mainWidth, mainHeight)
+	defer tt.Close()
+	tt.Key(ui.Cmd, ui.Key2)
+	trayClick(t, tt, "选择目录…")
+	tt.Key(ui.Cmd, ui.KeyW)
+	if c.hidden || destroyed != 0 || c.names.scanning.Peek() != "picker" {
+		t.Fatal("Cmd+W interrupted the picker")
+	}
+	close(release)
+	settleMain(t, tt, c)
+	if !c.hidden || destroyed != 1 || c.names.closeAfterPick {
+		t.Fatalf("deferred close not applied exactly once: hidden=%t destroys=%d", c.hidden, destroyed)
+	}
+}
+
 func TestNativeMainPreferences(t *testing.T) {
 	d := newDesktop(true)
 	c, tt := mainTester(t, d, d.Refresh(t.Context()))
@@ -1335,6 +1366,144 @@ func TestNativeMainConflictKinds(t *testing.T) {
 			trayClick(t, tt, "取消")
 		} else if !c.toast.Peek().failed {
 			t.Fatal("conflict silently ignored")
+		}
+	}
+}
+
+func TestNativeMainDestroyAndRestore(t *testing.T) {
+	d := newDesktop(true)
+	snap, err := d.DemoSync(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newMainController(t.Context(), d)
+	c.apply(snap, false)
+	c.selected.Set(snap.Drives[1].ID)
+	c.folded.Set(true)
+	c.panel.Set(1)
+	c.page.Set(mainPages[3])
+	c.names.text.Set("private.txt")
+	cfg := snap.Config
+	cfg.AutoOpenFinder = true
+	c.commitConfig(cfg)
+	c.commitDSStore(true)
+	want := c.snapshot.Peek()
+	var saved mainState
+	c.hide = func() { t.Error("idle close hid the window") }
+	c.destroy = func() {
+		if !c.hidden || c.dialog.Peek() || c.popup != nil || c.destroyOnIdle {
+			t.Error("destroy called before concealment")
+		}
+		saved = c.saveState()
+	}
+	tt := ui.NewTester(c.render, mainWidth, mainHeight)
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Close()
+	if !c.disposed || saved.snapshot != want || saved.commitGen != 2 || saved.page != mainPages[3] ||
+		saved.selected != snap.Drives[1].ID || !saved.folded || saved.panel != 1 {
+		t.Fatalf("idle close did not capture the workbench: %+v", saved)
+	}
+
+	next := newMainController(t.Context(), d)
+	next.restoreState(saved)
+	if next.saveState() != saved || next.hidden || next.disposed || next.body == c.body || next.side == c.side ||
+		next.page == c.page || next.snapshot == c.snapshot || next.names.text == c.names.text || next.names.text.Peek() != "" {
+		t.Fatal("rebuilt window lost state or retained a UI object")
+	}
+	if motion := next.motions[snap.Ops[0].OpID]; motion == nil || motion == c.motions[snap.Ops[0].OpID] {
+		t.Fatal("live progress needs a fresh animation on the first frame")
+	}
+	rebuilt := ui.NewTester(next.render, mainWidth, mainHeight)
+	defer rebuilt.Close()
+	rebuilt.Key(ui.Cmd, ui.Key1)
+	rebuilt.Frame()
+	next.apply(snap, true)
+	if got := next.snapshot.Peek(); got.Config != cfg || !got.DSStoreNetworkDisabled || next.commitGen != 2 {
+		t.Fatal("a stale refresh overwrote restored settings")
+	}
+}
+
+func TestNativeMainDestroyAfterSave(t *testing.T) {
+	for _, key := range []string{"auto_open_finder", "ds_store_network_disabled"} {
+		for _, path := range []string{"commit", "rollback", "reopen"} {
+			t.Run(key+"/"+path, func(t *testing.T) {
+				d, r := fixture(t, "off")
+				fail := path == "rollback"
+				if fail && key == "auto_open_finder" {
+					readOnlySettings(t, d.configDir, config.Default())
+				}
+				disabled := false
+				d.defaults = func(_ context.Context, args ...string) ([]byte, error) {
+					if args[0] == "read" {
+						return fmt.Append(nil, disabled), nil
+					}
+					if fail {
+						return nil, os.ErrPermission
+					}
+					disabled = args[4] == "true"
+					return nil, nil
+				}
+				c := newMainController(t.Context(), d)
+				c.apply(d.Refresh(t.Context()), false)
+				before := r.scans.Load()
+				var window *ui.Context
+				tt := ui.NewTester(func() { window = ui.Current(); c.render() }, mainWidth, mainHeight)
+				defer tt.Close()
+				var events []string
+				var saved mainState
+				c.hide = func() { events = append(events, "hide") }
+				c.destroy = func() {
+					if c.pending.Peek() != "" || c.destroyOnIdle || !c.hidden {
+						t.Error("destroyed with unfinished work or a visible window")
+					}
+					events = append(events, "destroy")
+					saved = c.saveState()
+				}
+				finish := func(event string) func() {
+					return func() {
+						if c.pending.Peek() != "" {
+							t.Error("pending not cleared before finish")
+						}
+						events = append(events, event)
+					}
+				}
+				func() {
+					d.actMu.Lock()
+					defer d.actMu.Unlock()
+					window.Post(func() { c.saveSetting(key, "true", finish("commit"), finish("rollback")) })
+					tt.Frame()
+					tt.Key(ui.Cmd, ui.KeyW)
+					tt.SetWindowHidden(true)
+					if !c.hidden || !c.destroyOnIdle || c.pending.Peek() != "settings" || !slices.Equal(events, []string{"hide"}) {
+						t.Fatalf("pending close did not defer destruction: %v", events)
+					}
+					if path == "reopen" {
+						tt.SetWindowHidden(false)
+						if c.destroyOnIdle || c.hidden {
+							t.Fatal("reopen failed to cancel deferred destruction")
+						}
+					}
+				}()
+				settleMain(t, tt, c)
+				if path == "reopen" {
+					if !slices.Equal(events, []string{"hide", "commit"}) || c.commitGen != 1 || r.scans.Load() != before+1 {
+						t.Fatalf("reopened save events=%v scans=%d", events, r.scans.Load())
+					}
+					return
+				}
+				checkQuietMain(t, c, tt)
+				if !slices.Equal(events, []string{"hide", path, "destroy"}) || r.scans.Load() != before || c.refreshing {
+					t.Fatalf("unexpected hidden save events=%v scans=%d", events, r.scans.Load())
+				}
+				wantGen := uint64(1)
+				if fail {
+					wantGen = 0
+				}
+				if saved.commitGen != wantGen || saved.snapshot.Config.AutoOpenFinder != (!fail && key == "auto_open_finder") ||
+					saved.snapshot.DSStoreNetworkDisabled != (!fail && key == "ds_store_network_disabled") {
+					t.Fatalf("incorrect settings at destruction: %+v", saved)
+				}
+			})
 		}
 	}
 }

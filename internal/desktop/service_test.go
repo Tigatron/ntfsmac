@@ -588,7 +588,7 @@ func TestDemoIsolationAndPreflight(t *testing.T) {
 	ctx := t.Context()
 	d.copyText = func(string) { t.Fatal("clipboard reached") }
 	d.open = func(context.Context, string) error { t.Fatal("system reached"); return nil }
-	d.pickDir = func() ([]string, error) { t.Fatal("picker reached"); return nil, nil }
+	d.pickDir = func(context.Context) ([]string, error) { t.Fatal("picker reached"); return nil, nil }
 	s := d.SetDemo(ctx, false)
 	if !s.Pinned || !s.Demo || len(s.Drives) != 3 || !s.Drives[1].Dirty {
 		t.Fatal(s)
@@ -645,6 +645,28 @@ func TestDemoIsolationAndPreflight(t *testing.T) {
 	wg.Wait()
 }
 
+func TestPreflightPickDirCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	d := &Desktop{pickDir: func(req context.Context) ([]string, error) {
+		calls++
+		if req != ctx {
+			t.Fatal("picker lost request context")
+		}
+		cancel()
+		return nil, os.ErrPermission
+	}}
+	for range 2 {
+		if _, err := d.PreflightPickDir(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancellation lost: %v", err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("canceled request reached picker, calls=%d", calls)
+	}
+}
+
 func TestPreflightPickedInventory(t *testing.T) {
 	if runtime.GOOS != "darwin" || os.Geteuid() == 0 {
 		t.Skip("directory scans require a non-root macOS user")
@@ -661,12 +683,12 @@ func TestPreflightPickedInventory(t *testing.T) {
 		}
 	}
 	ctx := t.Context()
-	d := &Desktop{pickDir: func() ([]string, error) { return []string{dir}, nil }}
+	d := &Desktop{pickDir: func(context.Context) ([]string, error) { return []string{dir}, nil }}
 	r, err := d.PreflightPickDir(ctx)
 	if err != nil || r.Example || r.Summary.Scanned != 2 || len(r.Rows) != 2 || r.Summary.Regular != 1 {
 		t.Fatalf("picked inventory %+v %v", r.Summary, err)
 	}
-	d.pickDir = func() ([]string, error) { return nil, nil }
+	d.pickDir = func(context.Context) ([]string, error) { return nil, nil }
 	if cancelled, err := d.PreflightPickDir(ctx); err != nil || cancelled.Format != "" {
 		t.Fatal("picker cancellation replaced report")
 	}

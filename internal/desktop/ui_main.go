@@ -47,6 +47,7 @@ type nativeWindow struct {
 	repeat, repeatFresh  bool
 	commitGen            uint64 // UI thread only. Counts successful settings saves.
 	accept               func(snap Snapshot, staleCommit bool)
+	visible              func() bool
 	refreshBoth          func(fresh bool)
 }
 
@@ -67,7 +68,7 @@ func (w *nativeWindow) refresh()      { w.scheduleRefresh(false) }
 func (w *nativeWindow) refreshFresh() { w.scheduleRefresh(true) }
 
 func (w *nativeWindow) scheduleRefresh(fresh bool) {
-	if w.disposed || w.ctx.Err() != nil {
+	if w.disposed || w.ctx.Err() != nil || (w.visible != nil && !w.visible()) {
 		w.repeat, w.repeatFresh = false, false
 		return
 	}
@@ -126,6 +127,16 @@ func (w *nativeWindow) notify(text string, failed bool) {
 	w.cancelToast = window.After(duration, w.clearToast)
 }
 
+// Keep only data that is independent of the window's UI context.
+type mainState struct {
+	snapshot  *Snapshot
+	commitGen uint64
+	page      mainPage
+	selected  string
+	folded    bool
+	panel     int
+}
+
 type mainController struct {
 	nativeWindow
 	page       *ui.Signal[mainPage]
@@ -142,8 +153,9 @@ type mainController struct {
 	dialog     *ui.Signal[bool]
 	sheet      mainDialog
 	names      preflightState
-	hide       func()
-	hidden     bool
+
+	hide, destroy         func()
+	hidden, destroyOnIdle bool
 }
 
 func newMainController(ctx context.Context, d *Desktop) *mainController {
@@ -152,6 +164,27 @@ func newMainController(ctx context.Context, d *Desktop) *mainController {
 		pending: ui.NewSignal(""), notice: ui.NewSignal[*ops.Record](nil), dialog: ui.NewSignal(false), names: newPreflightState()}
 	c.accept = c.apply
 	return c
+}
+
+func (c *mainController) saveState() mainState {
+	return mainState{
+		snapshot: c.snapshot.Peek(), commitGen: c.commitGen, page: c.page.Peek(),
+		selected: c.selected.Peek(), folded: c.folded.Peek(), panel: c.panel.Peek(),
+	}
+}
+
+func (c *mainController) restoreState(st mainState) {
+	if st.page.id != "" {
+		c.page.Set(st.page)
+	}
+	c.selected.Set(st.selected)
+	c.folded.Set(st.folded)
+	c.panel.Set(st.panel)
+	c.commitGen = st.commitGen
+	if st.snapshot != nil {
+		c.syncMotions(st.snapshot)
+		c.snapshot.Set(st.snapshot)
+	}
 }
 
 func (c *mainController) View() *ui.Content { return ui.View(c.render) }
@@ -209,6 +242,11 @@ func (c *mainController) apply(snap Snapshot, staleCommit bool) {
 		}
 		c.selected.Set(id)
 	}
+	c.syncMotions(&snap)
+	c.snapshot.Set(&snap)
+}
+
+func (c *mainController) syncMotions(snap *Snapshot) {
 	motions := make(map[string]*loaderMotion)
 	keep := func(id string) {
 		m := c.motions[id]
@@ -226,7 +264,6 @@ func (c *mainController) apply(snap Snapshot, staleCommit bool) {
 		}
 	}
 	c.motions = motions
-	c.snapshot.Set(&snap)
 }
 
 // Navigate receives validated tray and menu requests. Local navigation cannot
@@ -290,8 +327,26 @@ func (c *mainController) conceal() {
 	c.clearToast()
 }
 
+func (c *mainController) reopen() {
+	c.destroyOnIdle = false
+	c.names.closeAfterPick = false
+	c.hidden = false
+}
+
 func (c *mainController) closeWindow() {
+	// Cmd+W can arrive before the worker has acquired its native parent.
+	if c.names.scanning.Peek() == "picker" {
+		c.names.closeAfterPick = true
+		return
+	}
 	c.conceal()
+	if c.pending.Peek() != "" {
+		// Keep the context alive until the mutation commits or rolls back.
+		c.destroyOnIdle = true
+	} else if c.destroy != nil {
+		c.destroy()
+		return
+	}
 	if c.hide != nil {
 		c.hide()
 	}
@@ -344,6 +399,11 @@ func (c *mainController) perform(name string, work func() func()) {
 			c.pending.Set("")
 			// An unchanged snapshot won't rebuild controls that need a rollback.
 			finish()
+			if c.destroyOnIdle && c.hidden && c.destroy != nil {
+				c.destroyOnIdle = false
+				c.destroy()
+				return
+			}
 			c.refresh()
 		})
 	}()
@@ -366,9 +426,13 @@ func (c *mainController) windowShortcuts() {
 func (c *mainController) render() {
 	window := ui.Current()
 	ui.Watch(window.WindowHidden().Get, func(hidden, _ bool) {
-		c.hidden = hidden
 		if hidden {
 			c.conceal()
+		} else {
+			// A momentary Hide/Show bounce while protecting an active picker
+			// must not clear a pending Cmd+W closeAfterPick request.
+			c.destroyOnIdle = false
+			c.hidden = false
 		}
 	})
 	ui.Watch(window.WindowActive().Get, func(active, _ bool) {

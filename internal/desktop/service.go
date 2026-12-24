@@ -85,7 +85,7 @@ type Desktop struct {
 	// system reader, picker, clipboard or external-launch capability.
 	open     func(context.Context, string) error
 	copyText func(string)
-	pickDir  func() ([]string, error)
+	pickDir  func(context.Context) ([]string, error)
 	showMain func(tab, device string)
 	hideTray func()
 	quit     func()
@@ -336,18 +336,27 @@ func (d *Desktop) PreflightDir(ctx context.Context, path string) (preflight.DirR
 }
 
 func (d *Desktop) PreflightPickDir(ctx context.Context) (preflight.DirReport, error) {
+	if err := ctx.Err(); err != nil {
+		return preflight.DirReport{}, err
+	}
 	if d.isDemo() {
 		return d.PreflightSample(ctx)
 	}
 	if d.pickDir == nil {
 		return preflight.DirReport{}, preflight.ErrUnsupported
 	}
-	paths, err := d.pickDir()
+	paths, err := d.pickDir(ctx)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return preflight.DirReport{}, ctxErr
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return preflight.DirReport{}, err
+	}
 	if err != nil {
 		return preflight.DirReport{}, preflight.ErrUnreadable
 	}
-	if len(paths) != 1 || ctx.Err() != nil {
-		return preflight.DirReport{}, ctx.Err()
+	if len(paths) != 1 {
+		return preflight.DirReport{}, nil
 	}
 	return d.PreflightDir(ctx, paths[0])
 }
