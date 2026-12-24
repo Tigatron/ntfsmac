@@ -2,9 +2,15 @@
 
 **NTFSGo is a fork of [khr898/ntfsmac](https://github.com/khr898/ntfsmac)** (MIT, Copyright (c) 2026 Kaveen (khr898)). The original project code and our changes remain under the [MIT License](LICENSE). Bundled components and Go dependencies retain their own licenses. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for redistribution and source obligations.
 
-NTFSGo gives Apple Silicon Macs read/write access to NTFS without a kernel extension or changes to System Integrity Protection. [anylinuxfs](https://github.com/nohajc/anylinuxfs) runs `ntfs-3g` in a small Linux VM. macOS mounts its export over a private vmnet bridge using soft NFS. The current desktop interface is a SwiftUI menu-bar app.
+NTFSGo gives Apple Silicon Macs read/write access to NTFS without a kernel extension or changes to System Integrity Protection. [anylinuxfs](https://github.com/nohajc/anylinuxfs) runs `ntfs-3g` in a small Linux VM. macOS mounts its export over a private vmnet bridge using soft NFS. The MyGo desktop and Go CLI share one `NTFSGo` executable, an on-demand `ntfsgo-xpc` bridge and a headless privileged helper.
 
-**Development status** — Phase 3 adds a Go CLI and a shared external volume scanner. The SwiftUI client and staged shell runtime remain in place until the MyGo desktop integration. There is no published NTFSGo installer or Homebrew tap documented here.
+## Desktop and menu bar
+
+Open NTFSGo.app and choose **系统与诊断** (⌘3) for first-time helper installation and runtime setup. **磁盘** (⌘1) shows external disks, their access mode and any CLI operation in progress. A native read-only NTFS volume can be mounted through NTFSGo. Only managed volumes can be safely unmounted here. **文件名预检** (⌘2) checks pasted names or a selected directory without changing files. Use **设置** (⌘,) for defaults and the optional CLI command.
+
+Close the window with ⌘W to keep the menu bar icon available. Click it for volume status, Finder, safe unmount and shortcuts to the main window. Right-click for the app menu. Use ⌘R to refresh and ⌘Q to quit.
+
+Run `NTFSGo --demo` for three simulated disks and CLI progress with in-memory settings. It leaves devices and the clipboard alone. Add `--inspect` to print a redacted summary and exit without opening a window.
 
 ## Go CLI
 
@@ -49,7 +55,8 @@ NTFSGo uses its own app, helper, authorization rights, preferences and runtime p
 | Bundle ID | `io.github.tigatron.ntfsgo` |
 | Helper, Mach service and launch daemon | `io.github.tigatron.ntfsgo.helper` |
 | Root-owned app runtime | `/Library/Application Support/io.github.tigatron.ntfsgo/runtime` |
-| Shell CLI prefix and command | `/usr/local/ntfsgo`, `/usr/local/bin/ntfsgo` |
+| App executable and optional CLI shim | `Contents/MacOS/NTFSGo`, `/usr/local/bin/ntfsgo` |
+| Standalone shell runtime prefix | `/usr/local/ntfsgo` |
 | Shared per-user guest and settings | `~/Library/Application Support/ntfsgo` |
 | One-shot bridge | `Contents/MacOS/ntfsgo-xpc` |
 | Current operation per device | `/var/run/io.github.tigatron.ntfsgo/ops/<device>.json` |
@@ -67,10 +74,11 @@ swift test
 go test -mod=readonly ./...
 ```
 
-For a checkout with the Go Core command, inspect its current options directly.
+The desktop embeds offline ES modules and CSS from `internal/desktop/web/`. No Node.js toolchain is needed. Use `build/package-app.sh` after preparing the backend and guest as described in [CONTRIBUTING.md](CONTRIBUTING.md). For a quick check from source, run the following commands.
 
 ```sh
-go run -mod=readonly ./cmd/ntfsgo preflight --help
+go run -mod=readonly ./cmd/ntfsgo --demo --inspect
+go run -mod=readonly ./cmd/ntfsgo --cli preflight --help
 ```
 
 The default Go client uses only `ntfsgo-xpc` beside the running executable in the same `.app/Contents/MacOS` directory. It ignores `NTFSGO_XPC_BIN` and fails outside an app bundle. Only `TestRealBridgeWhenProvided` reads that variable to pass a trusted local executable explicitly via `xpc.Client{BridgePath: ...}`. Both paths must be absolute and executable, with no symlinks. Use synthetic inputs for bridge tests.
@@ -89,11 +97,11 @@ bats tests/build/unicode-paths.bats tests/cli/unicode-paths.bats tests/cli/nfs-t
 | 1 | Completed | Independent identity, inherited Unicode fixes and dual-mode Go Core name checks |
 | 2 | Implemented | Share the verified runtime through the helper, a one-shot XPC bridge and Go Core contracts |
 | 3 | Implemented | Share disk discovery and provide an agent CLI with JSON results and JSONL progress |
-| 4 | Planned | Replace the SwiftUI menu bar with a MyGo desktop client using the same Go Core |
+| 4 | Implemented | MyGo desktop, native tray popover and multi-call CLI sharing Go Core |
 
 ## Troubleshooting
 
-Start with **Diagnose** in the app or `ntfsgo diagnose --json` in a staged shell CLI. The bridge normally appears down when idle. If macOS asks for Full Disk Access, verify that the helper is `io.github.tigatron.ntfsgo.helper` before approving it.
+Start with **系统与诊断** or run `NTFSGo.app/Contents/MacOS/NTFSGo --cli diagnose --json`. The bundled XPC bridge can be available even if the privileged helper or runtime is missing. If macOS asks for Full Disk Access, verify that the helper is `io.github.tigatron.ntfsgo.helper` before approving it.
 
 If setup reports that an older NTFSGo helper cannot be replaced, unmount all drives and quit NTFSGo first. Verify the two files below belong to this fork before removing the stale helper. Reopen the app and retry setup.
 

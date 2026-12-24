@@ -599,7 +599,10 @@ func (d Drive) Allows(action string) bool {
 	case "reveal":
 		return validMountPath(d.MountPoint) && (d.Access == "ro" || d.Access == "rw")
 	case "unmount":
-		return d.Managed && d.Allows("reveal")
+		return d.Managed && d.HasIdentity && d.Allows("reveal")
+	case "remountReadOnly", "remountReadWrite":
+		return d.Allows("unmount") && d.Verified &&
+			(action == "remountReadOnly" && d.Access == "rw" || action == "remountReadWrite" && d.Access == "ro" && !d.Protected)
 	case "mount", "mountReadOnly":
 		if d.Managed || !d.Verified || !d.HasIdentity || action == "mount" && d.Protected {
 			return false

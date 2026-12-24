@@ -75,9 +75,9 @@ nfs_mount_release_native() {
   return 1
 }
 
-# run_with_progress launches this function in its background child. Replace that child in
-# place so the watchdog and its sleep/pgrep commands never inherit the mount-local key.
-# Suppress raw backend diagnostics on this path in case a failure echoes the credential.
+# Only this one root anylinuxfs exec gets the key. vmproxy pipes it privately to
+# cryptsetup, bypassing the console PTY and its on-disk echo log. The watchdog
+# never inherits it. Our backend patches strip ALFS_PASSPHRASE* from host children.
 _run_bitlocker_backend() {
   ALFS_PASSPHRASE="$credential" exec "$ANYLINUXFS_BIN" "$@" >/dev/null 2>&1
 }
@@ -96,8 +96,7 @@ _run_bitlocker_backend() {
 # is deliberately no anylinuxfs/ntfs-3g flag to *request* read-only (confirmed: no `force`
 # or mode field exists on `MountCmd` in cli.rs) — this is the only real lever available.
 #
-# A nonempty BitLocker credential is scoped to a single anylinuxfs invocation via
-# ALFS_PASSPHRASE (cli.rs). The backend forwards it to the guest for unlocking.
+# Never feed a credential to backend stdin. The PTY can echo before guest setup.
 # Without a credential the backend's own prompt logic is unchanged.
 #
 # <ignore_perms> (any non-empty value): passes --ignore-permissions to anylinuxfs. ext is a

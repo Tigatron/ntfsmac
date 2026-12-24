@@ -151,9 +151,7 @@ func (d Deps) mutate(ctx context.Context, o options, cfg config.Config, opID str
 		if !listing.MountsAvailable {
 			return nil, "", failure("ERR_UNREADABLE")
 		}
-		if strings.HasPrefix(target.Format, "ext") {
-			driver = "ext"
-		}
+		driver = target.Driver(driver)
 		plan["device"], plan["mode"], plan["driver"] = target.ID, audit.Mode, driver
 		if target.Managed {
 			if o.idempotent && (readOnly && target.Access == "ro" || !readOnly && target.Access == "rw") {
@@ -169,13 +167,8 @@ func (d Deps) mutate(ctx context.Context, o options, cfg config.Config, opID str
 		if o.mountPoint != "" {
 			plan["mount_point"] = o.mountPoint
 		}
-		opts.TargetSummary = &xpc.TargetSummary{Label: target.Name, SizeText: fmt.Sprintf("%d B", target.Bytes),
-			UUID: target.Identity.Value, Format: target.Format}
-		mount = xpc.MountRequest{MutationOptions: opts, Device: target.ID, ReadOnly: &readOnly,
-			Driver: driver, MountPoint: o.mountPoint, ExpectedToken: target.SessionToken}
-		if target.Identity.Kind == "VolumeUUID" || target.Identity.Kind == "DiskUUID" {
-			mount.ExpectedUUID = target.Identity.Value
-		}
+		mount = target.MountRequest(opts, driver, readOnly)
+		mount.MountPoint = o.mountPoint
 	} else {
 		mounts, err := d.Reader.Mounts()
 		if err != nil {

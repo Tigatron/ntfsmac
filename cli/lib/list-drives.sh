@@ -1,14 +1,7 @@
 #!/bin/bash
 # cli/lib/list-drives.sh — shared drive enumeration for mount/unmount's no-argument
-# interactive picker. Parses `anylinuxfs list` the same way the GUI's
-# gui/Drives/DriveScanner.swift DriveListParser does (there is no --json flag on ListCmd,
-# confirmed against vendor/.../anylinuxfs/src/cli.rs) — one shared regex shape, two
-# implementations, kept in sync deliberately since bash and Swift can't share source.
-#
-# Scope: NTFS (ntfs/BitLocker) + ext2/3/4. exFAT is excluded — macOS reads/writes exFAT
-# natively, so ntfsgo should not surface it. anylinuxfs list returns ALL Linux FS types
-# (btrfs/xfs/zfs/LUKS/LVM/...), so we filter client-side to NTFSMAC_ALLOWED_FS_TYPES. Keep
-# this array and DriveListParser's allowedFsTypes in sync (same comment in DriveScanner.swift).
+# interactive picker. The shell runtime parses `anylinuxfs list` (no JSON option).
+# Keep supported formats aligned with internal/volume. macOS handles exFAT natively.
 set -u
 
 # Filesystems ntfsgo mounts: NTFS + BitLocker + ext2/3/4 (kernel auto-detect, no --fs-driver).
@@ -20,8 +13,7 @@ set -u
 # without a second anylinuxfs call. Note: "Microsoft Basic Data" is the GPT type
 # for ntfs AND exfat; when blkid resolves exfat it surfaces as "exfat" and is dropped by the
 # allow-set, but the rare GPT-fallback case can't distinguish the two (same limitation as the
-# server's --microsoft filter). Keep this array and DriveListParser's allowedFsTypes in sync
-# (same comment in DriveScanner.swift).
+# server's --microsoft filter).
 NTFSMAC_ALLOWED_FS_TYPES=(ntfs BitLocker ext ext2 ext3 ext4)
 
 LIST_DRIVES_LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)

@@ -61,6 +61,41 @@ func runJSON(t *testing.T, in io.Reader, code string, args ...string) json.RawMe
 	return result.Data
 }
 
+func TestDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		args, want string
+		status     int
+	}{
+		{"--cli list --json", "list --json", 11}, {"--cli --demo", "--demo", 11},
+		{"version", "version", 11}, {"", "", 22}, {"-psn_0_123", "-psn_0_123", 22},
+		{"--demo --inspect", "--demo --inspect", 22}, {"--inspect", "--inspect", 22},
+	} {
+		var calls []string
+		target := func(status int) func([]string) int {
+			return func(args []string) int {
+				calls = append(calls, strings.Join(args, " "))
+				return status
+			}
+		}
+		if status := dispatch(strings.Fields(tc.args), target(11), target(22)); status != tc.status || len(calls) != 1 || calls[0] != tc.want {
+			t.Errorf("%q: exit %d, calls %q", tc.args, status, calls)
+		}
+	}
+}
+
+func TestCLIPrefix(t *testing.T) {
+	var out, stderr bytes.Buffer
+	command := func(args []string) int { return run(args, nil, &out, &stderr) }
+	app := func([]string) int { t.Fatal("CLI reached desktop"); return -1 }
+	if code := dispatch([]string{"--cli"}, command, app); code != 0 || !strings.Contains(out.String(), "ntfsgo list") || stderr.Len() != 0 {
+		t.Fatalf("bare prefix: %d, %s, %s", code, &out, &stderr)
+	}
+	out.Reset()
+	if code := dispatch([]string{"--cli", "--cli", "version"}, command, app); code != 2 || !strings.Contains(stderr.String(), "ERR_INVALID_ARGS") {
+		t.Fatalf("repeated prefix: %d, %s, %s", code, &out, &stderr)
+	}
+}
+
 func TestVersionJSON(t *testing.T) {
 	data := runJSON(t, nil, "", "version")
 	if string(data) != `{"product":"ntfsgo","version":"`+identity.Version+`"}` {

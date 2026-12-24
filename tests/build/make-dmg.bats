@@ -16,7 +16,7 @@ setup() {
   # named *.app with something inside, not that it's fully signed (that's
   # package-app.sh's job, covered separately in package-app.bats).
   mkdir -p "$APP/Contents/MacOS"
-  cp /bin/echo "$APP/Contents/MacOS/ntfsgo-gui"
+  cp /bin/echo "$APP/Contents/MacOS/NTFSGo"
 
   export NTFSMAC_APP_BUNDLE="$APP"
   export NTFSMAC_DMG_OUT="$OUT_DIR/NTFSGo.dmg"

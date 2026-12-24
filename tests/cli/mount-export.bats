@@ -12,7 +12,13 @@ setup() {
   cat > "$STUB_DIR/anylinuxfs" <<STUB
 #!/bin/bash
 echo "\$@" >> "$CALL_LOG"
-[[ -n "\${ALFS_PASSPHRASE+x}" ]] && printf '%s\n' "\$ALFS_PASSPHRASE" >> "$STUB_DIR/anylinuxfs.passphrase"
+if [[ -n "\${ALFS_PASSPHRASE+x}" ]]; then
+  [[ \$1 == mount ]] || exit 11
+  IFS= read -r -n 1 byte && exit 12
+  observed=\$ALFS_PASSPHRASE
+  unset ALFS_PASSPHRASE
+  builtin printf '%s' "\$observed" | /usr/bin/shasum -a 256 >> "$STUB_DIR/backend.digest"
+fi
 exit 0
 STUB
   cat > "$STUB_DIR/diskutil" <<STUB
@@ -79,8 +85,7 @@ mount_line() {
   run mount_line
   [[ "$output" != *"--nfs-export-opts"* ]] || false
   [[ "$output" != *"async"* ]] || false
-  run cat "$STUB_DIR/anylinuxfs.passphrase"
-  [ "$output" == "key123" ]
+  builtin printf '%s' 'key123' | /usr/bin/shasum -a 256 | cmp - "$STUB_DIR/backend.digest"
 }
 
 @test "the environment cannot switch an async export on" {

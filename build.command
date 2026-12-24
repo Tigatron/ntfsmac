@@ -30,7 +30,7 @@ fi
 banner() {
   printf '%s\n' "+------------------------------------------------------------+"
   printf '|%s%-60s%s|\n' "$BOLD$BLUE" "             NTFSGO SOURCE BUILD ASSISTANT" "$RESET"
-  printf '|%-60s|\n' " Apple Silicon CLI + self-contained macOS menu-bar app"
+  printf '|%-60s|\n' " Apple Silicon CLI + MyGo desktop app"
   printf '%s\n' "+------------------------------------------------------------+"
 }
 
@@ -400,7 +400,7 @@ package_cli() {
   "$REPO_ROOT/build/lib/guest-artifact.sh" || fail "The bundled guest is missing or stale (run build/build-guest.sh)."
   tar -czf "$DIST_DIR/ntfsgo-cli.tar.gz" --uid 0 --gid 0 --uname root --gname root \
     -C "$REPO_ROOT" --exclude 'vendor/guest/ntfsgo-guest-source*' --exclude '.DS_Store' --exclude '.claude' \
-    LICENSE THIRD_PARTY_LICENSES.md install.sh vendor cli gui/Info.plist build/sources.lock build/lib/lock.sh build/guest.lock || \
+    LICENSE THIRD_PARTY_LICENSES.md install.sh vendor cli resources/Info.plist build/sources.lock build/lib/lock.sh build/guest.lock || \
     fail "The CLI archive could not be created."
   tar -tzf "$DIST_DIR/ntfsgo-cli.tar.gz" >/dev/null || fail "The CLI archive failed its integrity check."
   ok "CLI archive created and readable"
@@ -408,7 +408,7 @@ package_cli() {
 }
 
 package_gui() {
-  section "Swift GUI tests"
+  section "Swift helper and XPC tests"
   swift test --package-path "$REPO_ROOT" || fail "The Swift test suite failed."
   ok "Swift tests passed"
 
@@ -417,8 +417,8 @@ package_gui() {
 
   local app="$DIST_DIR/NTFSGo.app"
   [[ -d "$app" ]] || fail "The expected app bundle is missing: $app"
-  codesign --verify --deep --strict --verbose=2 "$app" || fail "The app bundle signature verification failed."
-  grep -q 'arm64' < <(file "$app/Contents/MacOS/ntfsgo-gui") || fail "The GUI executable is not an arm64 Mach-O binary."
+  codesign --verify --strict --deep --all-architectures --verbose=2 "$app" || fail "The app bundle signature verification failed."
+  grep -q 'arm64' < <(file "$app/Contents/MacOS/NTFSGo") || fail "The GUI executable is not an arm64 Mach-O binary."
   ok "App bundle structure, architecture, and ad-hoc signature verified"
 
   section "DMG packaging"

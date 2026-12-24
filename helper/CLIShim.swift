@@ -61,7 +61,7 @@ public struct CLIShimManager: Sendable {
         for path in [app.path, app.path + "/Contents", app.path + "/Contents/MacOS"] {
             guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else { return nil }
         }
-        let binaries = ["NTFSGo", "ntfsgo", "ntfsgo-gui"]
+        let binaries = ["NTFSGo", "ntfsgo"]
         for binary in binaries {
             let path = prefix + binary
             if lstat(path, &st) != 0 {

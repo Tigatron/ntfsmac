@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # sourced public API: callers consume these resolved variables
-# Resolves product/build metadata from the app Info.plist. gui/Info.plist is the single source of
+# Resolves product/build metadata from the app Info.plist. resources/Info.plist is the single source of
 # truth in a source/package tree; install.sh copies that exact plist beside this script as
 # product-info.plist so a standalone installed CLI reports the same build without hard-coded
 # shell constants or requiring the .app to remain installed.
@@ -12,8 +12,8 @@ ntfsmac_load_product_version() {
   lib_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
   product_info="${NTFSMAC_PRODUCT_INFO_PLIST_OVERRIDE-}"
 
-  if [[ -z "$product_info" && -r "$repo_root/gui/Info.plist" ]]; then
-    product_info="$repo_root/gui/Info.plist"
+  if [[ -z "$product_info" && -r "$repo_root/resources/Info.plist" ]]; then
+    product_info="$repo_root/resources/Info.plist"
   elif [[ -z "$product_info" && -r "$lib_dir/product-info.plist" ]]; then
     product_info="$lib_dir/product-info.plist"
   fi

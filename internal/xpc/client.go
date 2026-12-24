@@ -333,6 +333,15 @@ func (c Client) Unmount(ctx context.Context, target string, opts MutationOptions
 	return c.mutate(ctx, opts, Request{Action: "unmount", Target: target})
 }
 
+// UnmountDrive binds a desktop unmount to the same observed medium as a mount.
+func (c Client) UnmountDrive(ctx context.Context, m MountRequest) (MutationResult, error) {
+	if !identity.ValidateDevice(m.Device) {
+		return MutationResult{}, os.ErrInvalid
+	}
+	return c.mutate(ctx, m.MutationOptions, Request{Action: "unmount", Device: m.Device, Target: m.Device,
+		ExpectedToken: m.ExpectedToken, ExpectedUUID: m.ExpectedUUID})
+}
+
 func (c Client) UnmountAll(ctx context.Context, targets []string, opts MutationOptions) (MutationResult, error) {
 	return c.mutate(ctx, opts, Request{Action: "unmount-all", Targets: targets})
 }

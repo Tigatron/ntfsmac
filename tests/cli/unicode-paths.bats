@@ -134,7 +134,10 @@ disk7.local:/mnt/Test on /Volumes/分区 (nfs, soft'
     source "$1/install.sh"
     [[ "$PREFIX" == "$2" && "$PREFIX" == "$3"/* ]] || exit 99
     strip_quarantine() { :; }
-    reset_install_tree && install_cli
+    stage="$3/stage"
+    mkdir -p "$stage/bin" "$stage/libexec/ntfsmac" || exit 1
+    cp -R "$PREFIX/libexec/ntfsmac/guest" "$stage/libexec/ntfsmac/" || exit 1
+    (PREFIX="$stage"; install_cli "$2") && publish_runtime "$stage" "$(stat -f %d:%i "$PREFIX")"
   ' _ "$ROOT" "$prefix" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
   [ ! -e "$tree/lib/obsolete.sh" ]

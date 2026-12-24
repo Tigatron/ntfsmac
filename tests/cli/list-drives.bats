@@ -3,8 +3,6 @@
 # Plan: widen the drive picker from `anylinuxfs list --microsoft` (ntfs/exfat/BitLocker only)
 # to bare `anylinuxfs list` + a client-side allow-set {ntfs,exfat,BitLocker,ext2,ext3,ext4}.
 # Surfaces ext partitions while keeping out-of-scope Linux FS (btrfs/xfs/zfs/LUKS/LVM) hidden.
-# Mirrors gui/Tests/DriveScannerTests.swift's allowed-set tests — bash and Swift can't share
-# source, two impls kept in sync deliberately (per cli/lib/list-drives.sh header comment).
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"

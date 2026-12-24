@@ -51,7 +51,8 @@ struct Request: Decodable {
                   path == app.appendingPathComponent("Contents/Resources/cli-src/install.sh").path,
                   let resolved = realpath(path, nil) else { return false }
             defer { free(resolved) }
-            return String(cString: resolved) == path && FileManager.default.isExecutableFile(atPath: path)
+            var info = stat()
+            return String(cString: resolved) == path && lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
         default: break
         }
         return true
@@ -145,9 +146,13 @@ struct Response: Encodable, Sendable {
             guard request.noAuthPrompt != true, session() else { return .authRequired }
             guard request.valid else { return .invalid }
             func mediaMatches() -> Bool {
-                guard request.action == "mount", let device = request.device else { return true }
+                guard request.action == "mount" || request.action == "unmount" else { return true }
+                guard request.expectedToken != nil || request.expectedUuid != nil else { return true }
+                guard let device = request.device,
+                      request.action != "unmount" || (request.target ?? device) == device else { return false }
+                let writing = request.action == "mount" && request.readOnly == false
                 if let expected = request.expectedToken, !expected.isEmpty,
-                   !checkMedia(device, expected, !(request.readOnly ?? true)) { return false }
+                   !checkMedia(device, expected, writing) { return false }
                 guard let expected = request.expectedUuid else { return true }
                 guard let uuid = UUID(uuidString: expected), let properties = info(device) else { return false }
                 return ["VolumeUUID", "DiskUUID"].contains { key in

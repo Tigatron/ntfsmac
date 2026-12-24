@@ -1,28 +1,68 @@
 #!/usr/bin/env bats
 # tests/cli/install.bats — 2-install-sh acceptance (PLAN.md §6, L4, L7, L10).
-# Runs against a temp prefix using this repo's real, already-built vendor/bin artifacts.
+# Real tools when available. An unbuilt checkout uses isolated, executable fixtures.
 
 bats_require_minimum_version 1.5.0
 
+setup_file() {
+  local root bin tool modules digest
+  root="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  export INSTALL_SOURCE="$root"
+  for tool in anylinuxfs init-rootfs vmnet-helper vmproxy; do
+    [[ -x "$root/vendor/bin/$tool" ]] || INSTALL_SOURCE="$BATS_FILE_TMPDIR/source"
+  done
+  [[ "$INSTALL_SOURCE" != "$root" ]] || return 0
+
+  # Exercise real file(1) and codesign checks without building or running a VM.
+  bin="$INSTALL_SOURCE/vendor/bin"
+  mkdir -p "$bin" "$INSTALL_SOURCE/vendor/kernel" "$INSTALL_SOURCE/build/lib" "$INSTALL_SOURCE/.git"
+  cp -R "$root/cli" "$root/resources" "$root/install.sh" "$INSTALL_SOURCE/"
+  cp "$root/build/sources.lock" "$INSTALL_SOURCE/build/"
+  cp "$root/build/lib/lock.sh" "$INSTALL_SOURCE/build/lib/"
+  printf 'kernel\n' > "$INSTALL_SOURCE/vendor/kernel/Image"
+  modules="$INSTALL_SOURCE/vendor/kernel/modules.squashfs"
+  if [[ -f "$root/vendor/kernel/modules.squashfs" ]]; then
+    cp "$root/vendor/kernel/modules.squashfs" "$modules"
+  else
+    # Clean checkout: pin only the fixture module in the temporary test tree.
+    printf 'test modules\n' > "$modules"
+    digest="$(shasum -a 256 "$modules" | cut -d' ' -f1)"
+    sed "s/^LIBKRUNFW_MODULES_SHA256=.*/LIBKRUNFW_MODULES_SHA256=$digest/" "$root/build/sources.lock" > "$INSTALL_SOURCE/build/sources.lock"
+  fi
+  printf '%s\n' '#include <stdio.h>' 'int main(void) { puts("anylinuxfs fixture"); return 0; }' |
+    /usr/bin/clang -arch arm64 -x c - -o "$bin/anylinuxfs"
+  /usr/bin/codesign --force -s - "$bin/anylinuxfs"
+  cp "$bin/anylinuxfs" "$bin/init-rootfs"
+  cp "$bin/anylinuxfs" "$bin/vmnet-helper"
+  if command -v ld.lld >/dev/null; then
+    printf 'void _start(void) {}\n' | /usr/bin/clang -target aarch64-linux-gnu -c -x c - -o "$BATS_FILE_TMPDIR/guest.o"
+    ld.lld -m aarch64elf "$BATS_FILE_TMPDIR/guest.o" -o "$bin/vmproxy"
+  else
+    printf 'package main\nfunc main() {}\n' > "$BATS_FILE_TMPDIR/guest.go"
+    GOOS=linux GOARCH=arm64 CGO_ENABLED=0 mise exec go@1.27.5 -- go build -mod=readonly -o "$bin/vmproxy" "$BATS_FILE_TMPDIR/guest.go"
+  fi
+}
+
 setup() {
-  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  REPO_ROOT="$INSTALL_SOURCE"
   SCRIPT="$REPO_ROOT/install.sh"
-  PREFIX_DIR="$(mktemp -d)"
+  PREFIX_DIR="$BATS_TEST_TMPDIR/prefix"
+  mkdir -p "$PREFIX_DIR"
   export NTFSMAC_PREFIX="$PREFIX_DIR"
   # Scratch, never the real /usr/local/bin — a test run must never symlink into shared system
   # state. Nested one level so link_into_path()'s mkdir -p is actually exercised.
-  SYMLINK_DIR="$(mktemp -d)/bin"
+  SYMLINK_DIR="$BATS_TEST_TMPDIR/path/bin"
   export NTFSMAC_PATH_SYMLINK="$SYMLINK_DIR/ntfsgo"
   export NTFSMAC_SKIP_ROOT_CHECK=1
   export NTFSMAC_SKIP_RUNTIME_INIT=1
   export NTFSMAC_RUNTIME_HOME_OVERRIDE="$PREFIX_DIR/runtime-home"
   # install.sh resets ntfsgo guest caches; never let it resolve the real
   # user's home (via dscl) and delete their live guest cache.
-  export NTFSMAC_TARGET_HOME="$PREFIX_DIR/target-home"
+  export NTFSMAC_TARGET_HOME="$BATS_TEST_TMPDIR/target-home"
   mkdir -p "$NTFSMAC_TARGET_HOME"
   # D10 refuses to update while anything is mounted over NFS. Pin "nothing mounted" so the
   # suite never depends on what the real machine has mounted right now.
-  NFS_STUB_DIR="$PREFIX_DIR/nfs-stub"
+  NFS_STUB_DIR="$BATS_TEST_TMPDIR/nfs-stub"
   mkdir -p "$NFS_STUB_DIR"
   cat > "$NFS_STUB_DIR/mount" <<'STUB'
 #!/bin/bash
@@ -31,8 +71,8 @@ exec /sbin/mount "$@"
 STUB
   chmod +x "$NFS_STUB_DIR/mount"
   export PATH="$NFS_STUB_DIR:$PATH"
-  EXPECTED_RELEASE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REPO_ROOT/gui/Info.plist")"
-  EXPECTED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$REPO_ROOT/gui/Info.plist")"
+  EXPECTED_RELEASE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REPO_ROOT/resources/Info.plist")"
+  EXPECTED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$REPO_ROOT/resources/Info.plist")"
 }
 
 teardown() {
@@ -58,7 +98,7 @@ teardown() {
 @test "installed CLI version comes from the copied canonical app Info.plist" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  run cmp "$REPO_ROOT/gui/Info.plist" "$PREFIX_DIR/libexec/ntfsmac/lib/product-info.plist"
+  run cmp "$REPO_ROOT/resources/Info.plist" "$PREFIX_DIR/libexec/ntfsmac/lib/product-info.plist"
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsgo" diagnose --json
   [ "$status" -eq 0 ]
@@ -297,10 +337,10 @@ STUB
 
 # A throwaway copy of the source tree with a fixture guest, so the real vendor/ is never touched.
 make_tree_with_guest() {
-  TREE="$PREFIX_DIR/tree"
+  TREE="$BATS_TEST_TMPDIR/tree"
   mkdir -p "$TREE/vendor/guest" "$TREE/build/lib"
   cp "$REPO_ROOT/install.sh" "$TREE/"
-  cp -R "$REPO_ROOT/cli" "$REPO_ROOT/gui" "$TREE/" 2>/dev/null || true
+  cp -R "$REPO_ROOT/cli" "$REPO_ROOT/resources" "$TREE/"
   cp -R "$REPO_ROOT/vendor/bin" "$REPO_ROOT/vendor/kernel" "$TREE/vendor/"
   cp "$REPO_ROOT/build/sources.lock" "$TREE/build/"
   cp "$REPO_ROOT/build/lib/lock.sh" "$TREE/build/lib/"
@@ -311,6 +351,27 @@ make_tree_with_guest() {
   printf 'GUEST_ARCHIVE=guest.tar.xz\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=%s\n' \
     "$(shasum -a 256 "$TREE/vendor/guest/guest.tar.xz" | cut -d' ' -f1)" "$ALPINE_RUNTIME_VERSION" > "$TREE/build/guest.lock"
   printf 'source' > "$TREE/vendor/guest/ntfsgo-guest-source.tar"
+}
+
+@test "app runtime restores compressed tools and scripts only in the installed tree" {
+  make_tree_with_guest
+  local runtime="$PREFIX_DIR/runtime" tool
+  for tool in anylinuxfs init-rootfs vmproxy vmnet-helper; do
+    /usr/bin/gzip -n -- "$TREE/vendor/bin/$tool"
+  done
+  find "$TREE" -type f -exec chmod 0644 {} +
+  chmod 0700 "$TREE/install.sh"
+  run "$TREE/install.sh" --no-path-link --product app --prefix "$runtime"
+  [ "$status" -eq 0 ]
+  [ -x "$runtime/bin/anylinuxfs" ]
+  [ -x "$runtime/libexec/ntfsmac/commands/mount.sh" ]
+  [ ! -x "$TREE/cli/commands/mount.sh" ]
+  [ ! -e "$NTFSMAC_PATH_SYMLINK" ]
+  cmp "$REPO_ROOT/vendor/bin/anylinuxfs" "$runtime/bin/anylinuxfs"
+  for tool in init-rootfs vmproxy vmnet-helper; do
+    [ -x "$runtime/libexec/$tool" ]
+    cmp "$REPO_ROOT/vendor/bin/$tool" "$runtime/libexec/$tool"
+  done
 }
 
 @test "guest: a matching checksum for another runtime cannot replace an installed guest" {
@@ -389,7 +450,7 @@ make_tree_with_guest() {
 
 # D8: the GUI's helper stages its own runtime tree, separate from any CLI install.
 @test "product: --product app --prefix stages a GUI runtime with no PATH link" {
-  local runtime="$PREFIX_DIR/gui runtime"
+  local runtime="$PREFIX_DIR/gui runtime \$literal"
   unset NTFSMAC_PREFIX
   local profile="$NTFSMAC_TARGET_HOME/Library/Application Support/ntfsgo"
   mkdir -p "$profile/alpine-old"
@@ -401,7 +462,9 @@ make_tree_with_guest() {
   [ -f "$profile/config.toml" ]
   [ "$(cat "$runtime/libexec/ntfsmac/product")" = "app" ]
   [ ! -e "$NTFSMAC_PATH_SYMLINK" ]
-  grep -qF "LIBEXEC=\"$runtime/libexec/ntfsmac\"" "$runtime/bin/ntfsgo"
+  run "$runtime/bin/ntfsgo" diagnose --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"\"ntfsgo_version\":\"$EXPECTED_RELEASE\""* ]]
 }
 
 @test "product: a CLI install carries no product marker" {
@@ -432,4 +495,116 @@ make_tree_with_guest() {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   ! grep -q 'GUI helper' "$PREFIX_DIR/bin/ntfsgo"
+}
+
+# Each failure starts from a complete, working app install with a guest and
+# helper marker. Compare all file bytes and names, including obsolete entries.
+prepare_upgrade() {
+  make_tree_with_guest
+  run "$TREE/install.sh" --product app
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PREFIX_DIR/libexec/ntfsmac/product")" = app ]
+  [ -x "$PREFIX_DIR/bin/anylinuxfs" ]
+  [ -x "$PREFIX_DIR/bin/ntfsgo" ]
+  [ -x "$PREFIX_DIR/libexec/ntfsmac/commands/mount.sh" ]
+  [ -s "$PREFIX_DIR/libexec/ntfsmac/guest/guest.tar.xz" ]
+  printf 'previous version\n' > "$PREFIX_DIR/libexec/ntfsmac/cli-tree.sha256"
+  cp -Rp "$PREFIX_DIR" "$BATS_TEST_TMPDIR/before"
+  old_inode="$(stat -f %i "$PREFIX_DIR")"
+}
+
+assert_upgrade_rejected() {
+  run "$TREE/install.sh" --product app
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"$1"* ]]
+  [ "$(stat -f %i "$PREFIX_DIR")" = "$old_inode" ]
+  diff -r "$BATS_TEST_TMPDIR/before" "$PREFIX_DIR"
+  cmp "$BATS_TEST_TMPDIR/before/libexec/ntfsmac/product" "$PREFIX_DIR/libexec/ntfsmac/product"
+  [ -z "$(find "$BATS_TEST_TMPDIR" -name '.ntfsgo-install.*')" ]
+}
+
+@test "upgrade: corrupt gzip leaves every installed file and product marker intact" {
+  prepare_upgrade
+  rm "$TREE/vendor/bin/anylinuxfs"
+  printf '\037\213broken' > "$TREE/vendor/bin/anylinuxfs.gz"
+  assert_upgrade_rejected 'gzip'
+}
+
+@test "upgrade: unsigned arm64 Mach-O cannot replace a signed installation" {
+  prepare_upgrade
+  local tool
+  for tool in anylinuxfs init-rootfs vmnet-helper; do
+    /usr/bin/codesign --remove-signature "$TREE/vendor/bin/$tool"
+    assert_upgrade_rejected 'failed signature verification'
+    cp "$REPO_ROOT/vendor/bin/$tool" "$TREE/vendor/bin/$tool"
+  done
+}
+
+@test "upgrade: text impersonating anylinuxfs cannot replace any runtime file" {
+  prepare_upgrade
+  printf '#!/bin/sh\nexit 0\n' > "$TREE/vendor/bin/anylinuxfs"
+  assert_upgrade_rejected 'arm64 Mach-O'
+}
+
+@test "upgrade: a signed Intel-only Mach-O cannot replace an arm64 host tool" {
+  prepare_upgrade
+  local tool="$TREE/vendor/bin/init-rootfs"
+  printf 'int main(void) { return 0; }\n' | /usr/bin/clang -arch x86_64 -x c - -o "$tool"
+  /usr/bin/codesign --force -s - "$tool"
+  /usr/bin/codesign --verify --strict "$tool"
+  assert_upgrade_rejected 'arm64 Mach-O'
+}
+
+@test "upgrade: reject swapped host and guest tools and missing binaries" {
+  prepare_upgrade
+  cp "$TREE/vendor/bin/vmproxy" "$TREE/vendor/bin/init-rootfs"
+  assert_upgrade_rejected 'arm64 Mach-O'
+  cp "$TREE/vendor/bin/anylinuxfs" "$TREE/vendor/bin/init-rootfs"
+  cp "$TREE/vendor/bin/anylinuxfs" "$TREE/vendor/bin/vmproxy"
+  assert_upgrade_rejected 'ELF 64-bit ARM aarch64'
+  rm "$TREE/vendor/bin/vmnet-helper"
+  assert_upgrade_rejected 'missing runtime tool'
+}
+
+@test "upgrade: a malformed script fails before publishing the new tree" {
+  prepare_upgrade
+  printf 'if then\n' > "$TREE/cli/commands/mount.sh"
+  assert_upgrade_rejected 'mount.sh'
+}
+
+@test "upgrade: missing library or kernel cannot silently remove a runtime dependency" {
+  prepare_upgrade
+  rm "$TREE/cli/lib/validate-device.sh"
+  assert_upgrade_rejected 'missing lib/validate-device.sh'
+  cp "$REPO_ROOT/cli/lib/validate-device.sh" "$TREE/cli/lib/"
+  rm "$TREE/vendor/kernel/Image"
+  assert_upgrade_rejected 'upgrade would remove libexec/Image'
+}
+
+@test "upgrade: failed NFS probe just before commit leaves the old tree intact" {
+  prepare_upgrade
+  cat > "$NFS_STUB_DIR/mount" <<'STUB'
+#!/bin/bash
+[[ ! -f "$BATS_TEST_TMPDIR/probed" ]] || exit 1
+touch "$BATS_TEST_TMPDIR/probed"
+STUB
+  assert_upgrade_rejected 'cannot read the NFS mount table'
+  [ -f "$BATS_TEST_TMPDIR/probed" ]
+}
+
+@test "upgrade: preserve unrelated files and links, refuse linked runtime directories" {
+  prepare_upgrade
+  printf 'unrelated\n' > "$PREFIX_DIR/bin/.local"
+  ln -s .local "$PREFIX_DIR/bin/local-link"
+  run "$TREE/install.sh" --product app
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PREFIX_DIR/bin/.local")" = unrelated ]
+  [ "$(readlink "$PREFIX_DIR/bin/local-link")" = .local ]
+  mv "$PREFIX_DIR/lib" "$BATS_TEST_TMPDIR/outside"
+  ln -s "$BATS_TEST_TMPDIR/outside" "$PREFIX_DIR/lib"
+  run "$TREE/install.sh" --product app
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'unsafe installation directory'* ]]
+  [ -L "$PREFIX_DIR/lib" ]
+  cmp "$BATS_TEST_TMPDIR/before/lib/modules.squashfs" "$BATS_TEST_TMPDIR/outside/modules.squashfs"
 }

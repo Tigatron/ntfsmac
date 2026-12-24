@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -91,8 +90,6 @@ func (d Deps) volumes(ctx context.Context, o options) (any, string, *Error) {
 }
 
 func (d Deps) diagnose(ctx context.Context, cfg config.Config) (any, string, *Error) {
-	st, err := os.Lstat(identity.RuntimePrefix)
-	exists := err == nil && st.IsDir()
 	s := shim.Inspect(d.Shim)
 	records, opsErr := ops.ReadDir(d.OpsDir)
 	active, now := 0, time.Now()
@@ -101,23 +98,8 @@ func (d Deps) diagnose(ctx context.Context, cfg config.Config) (any, string, *Er
 			active++
 		}
 	}
-	// Share a short deadline and report each probe independently. A locked
-	// session still proves that the bridge can answer a read-only request.
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	bridge, helper, fda := "unavailable", "unavailable", "unavailable"
-	if _, err := d.XPC.SessionCheck(ctx); err == nil {
-		bridge = "available"
-		if _, err := d.XPC.HelperVersion(ctx); err == nil {
-			helper = "available"
-		}
-		if granted, err := d.XPC.CheckFDA(ctx); err == nil {
-			fda = "denied"
-			if granted {
-				fda = "granted"
-			}
-		}
-	}
+	health := d.XPC.Diagnose(ctx)
+	bridge, helper, fda, exists := health.Bridge, health.Helper, health.FDA, health.RuntimeExists
 	version := macOSVersion()
 	data := map[string]any{
 		"arch": runtime.GOARCH, "macos_version": version, "version": identity.Version,
@@ -140,28 +122,12 @@ func (d Deps) settings(args []string, cfg config.Config) (any, string, *Error) {
 		return cfg, configText(cfg), nil
 	}
 	key := args[1]
-	flags := map[string]*bool{
-		"allow_cli_mutations": &cfg.AllowCLIMutations, "confirm_cli_mutations": &cfg.ConfirmCLIMutations,
-		"cli_default_read_only": &cfg.CLIDefaultReadOnly, "preserve_private_relay": &cfg.PreservePrivateRelay,
+	var update *string
+	if args[0] == "set" {
+		update = &args[2]
 	}
-	var value any
-	if flag := flags[key]; flag != nil {
-		if args[0] == "set" {
-			if args[2] != "true" && args[2] != "false" {
-				return nil, "", failure("ERR_INVALID_ARGS")
-			}
-			*flag = args[2] == "true"
-		}
-		value = *flag
-	} else if key == "default_fs_driver" {
-		if args[0] == "set" {
-			if args[2] != "ntfs-3g" && args[2] != "ntfs3" {
-				return nil, "", failure("ERR_INVALID_ARGS")
-			}
-			cfg.DefaultFSDriver = args[2]
-		}
-		value = cfg.DefaultFSDriver
-	} else {
+	value, err := cfg.Setting(key, update)
+	if err != nil {
 		return nil, "", failure("ERR_INVALID_ARGS")
 	}
 	if args[0] == "set" && config.Save(d.ConfigDir, cfg) != nil {

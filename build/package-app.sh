@@ -1,21 +1,6 @@
 #!/bin/bash
-# build/package-app.sh — assembles dist/NTFSGo.app (Phase 3 exit criterion, PLAN.md §4:
-# "ships as an ad-hoc-signed DMG that runs on a fresh M-series machine").
-#
-# Release-builds the GUI, bridge and helper SPM executables, lays them into a real .app bundle
-# (Contents/MacOS, Contents/Resources, Contents/Library/LaunchServices for the raw
-# SMJobBless helper tool), then ad-hoc signs (`codesign -s -`, L4 — never a real identity)
-# the helper, the bridge, and finally the outer bundle, in that order (inner
-# code must be signed before the bundle that contains it).
-#
-# Bundles vendor/bin/* + cli/{commands,lib,pf} + install.sh into Contents/Resources/cli-src/
-# (REPO_ROOT-relative layout install.sh already expects, unchanged) — explicit product
-# decision, supersedes this script's prior "CLI installed separately via install.sh/tap"
-# note: `HelperService.stageCLI` now runs this same bundled install.sh, already root, right
-# after a successful `SMJobBless`, so a GUI-only install is fully self-sufficient with no
-# separate Terminal step. `--no-path-link` (install.sh) keeps `ntfsgo` off the user's
-# Terminal PATH for this path — CLI stays reachable only via the privileged helper the GUI
-# already drives, never a bare shell command, per explicit instruction.
+# Assemble NTFSGo.app. Stage the exact offline runtime once, pin its hash in
+# the helper, and sign nested Swift tools before the Go host bundle.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
@@ -25,7 +10,7 @@ RELEASE_DIR="${NTFSMAC_SWIFT_RELEASE_DIR:-$REPO_ROOT/.build/release}"
 OUT_DIR="${NTFSMAC_APP_OUT_DIR:-$REPO_ROOT/dist}"
 APP="$OUT_DIR/NTFSGo.app"
 
-GUI_BIN_NAME="ntfsgo-gui"
+APP_BIN_NAME="NTFSGo"
 HELPER_BIN_NAME="ntfsgo-helper"
 XPC_BIN_NAME="ntfsgo-xpc"
 
@@ -34,13 +19,13 @@ plist_get() {
 }
 
 validate_product_versions() {
-  local product_info="${NTFSMAC_PRODUCT_INFO_PLIST_OVERRIDE:-$REPO_ROOT/gui/Info.plist}"
+  local product_info="${NTFSMAC_PRODUCT_INFO_PLIST_OVERRIDE:-$REPO_ROOT/resources/Info.plist}"
   if [[ ! -r "$product_info" ]]; then
     echo "package-app: HARD-STOP — product version source missing: $product_info" >&2
     return 1
   fi
 
-  local canonical_release canonical_build helper_release helper_build
+  local helper_release helper_build
   canonical_release="$(plist_get "$product_info" CFBundleShortVersionString)" || return 1
   canonical_build="$(plist_get "$product_info" CFBundleVersion)" || return 1
   helper_release="$(plist_get "$REPO_ROOT/helper/Info.plist" CFBundleShortVersionString)" || return 1
@@ -60,29 +45,35 @@ swift_build_release() {
   swift build "${args[@]}"
 }
 
+go_build_release() (
+  cd "$REPO_ROOT" || exit 1
+  local -a tool=(go)
+  if command -v mise >/dev/null && mise where go@1.27.5 >/dev/null 2>&1; then
+    tool=(mise exec go@1.27.5 -- go)
+  fi
+  CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 "${tool[@]}" build -mod=readonly -trimpath -buildvcs=false \
+    -ldflags="-s -w -X github.com/egoist/mygo.production=1 -X github.com/Tigatron/ntfsgo/internal/identity.Version=${canonical_release}.${canonical_build}" \
+    -o "$RELEASE_DIR/NTFSGo" "$REPO_ROOT/cmd/ntfsgo"
+)
+
+cleanup() {
+  if [[ -n "${manifest_backup:-}" ]]; then
+    cp "$manifest_backup" "$manifest_file" && rm -f "$manifest_backup"
+  fi
+  if [[ -n "${cli_stage:-}" ]]; then rm -rf "$cli_stage"; fi
+}
+
 main() {
+  local canonical_release canonical_build
   validate_product_versions || exit 1
 
-  local manifest_file="$REPO_ROOT/helper/GeneratedCLIManifest.swift"
-  local restore_manifest=1
-  [[ -n "${NTFSMAC_KEEP_GENERATED_MANIFEST:-}" ]] && restore_manifest=0
-  # `GeneratedCLIManifest.swift` gets a real hash written into it below, then this trap restores
-  # the checked-in placeholder afterward so a local packaging run never leaves the working tree
-  # dirty with one machine's real hash — the file's own header comment says "overwritten on
-  # every real packaging run", not "committed with a real value". Restoring via a plain file
-  # backup, not `git checkout --`: the manifest is a *new*, not-yet-committed file the first time
-  # this runs, and `git checkout --` on an untracked path always fails ("did not match any
-  # file(s) known to git") — confirmed on the first real run of this script. A backup copy works
-  # regardless of git tracking state. The trap references literal, already-substituted paths
-  # (not `$manifest_file`/`$REPO_ROOT` as variables) because an EXIT trap runs after `main()` has
-  # already returned, outside any `local`'s scope — referencing a `local` var there trips `set
-  # -u` (also confirmed on that same first run).
-  if [[ "$restore_manifest" -eq 1 ]]; then
-    local manifest_backup
-    manifest_backup="$(mktemp)"
-    cp "$manifest_file" "$manifest_backup"
-    # shellcheck disable=SC2064
-    trap "cp '$manifest_backup' '$manifest_file' 2>/dev/null; rm -f '$manifest_backup'" EXIT
+  manifest_file="$REPO_ROOT/helper/GeneratedCLIManifest.swift"
+  cli_stage=''
+  manifest_backup=''
+  if [[ -z "${NTFSMAC_KEEP_GENERATED_MANIFEST:-}" ]]; then
+    manifest_backup="$(mktemp)" || exit 1
+    cp "$manifest_file" "$manifest_backup" || exit 1
+    trap cleanup EXIT
   fi
 
   if [[ -z "${NTFSMAC_SKIP_SWIFT_BUILD:-}" ]]; then
@@ -93,15 +84,19 @@ main() {
     fi
   fi
 
-  local gui_bin="$RELEASE_DIR/$GUI_BIN_NAME"
+  local app_bin="$RELEASE_DIR/$APP_BIN_NAME"
   local helper_bin="$RELEASE_DIR/$HELPER_BIN_NAME"
   local xpc_bin="$RELEASE_DIR/$XPC_BIN_NAME"
   if [[ ! -x "$xpc_bin" ]]; then
     echo "package-app: HARD-STOP — $xpc_bin missing (expected swift build -c release output)" >&2
     exit 1
   fi
-  if [[ ! -f "$gui_bin" ]]; then
-    echo "package-app: HARD-STOP — $gui_bin missing (expected swift build -c release output)" >&2
+  if [[ "${NTFSMAC_SKIP_GO_BUILD:-}" != 1 ]] && ! go_build_release; then
+    echo "package-app: HARD-STOP — Go release build failed" >&2
+    exit 1
+  fi
+  if [[ ! -x "$app_bin" ]]; then
+    echo "package-app: HARD-STOP — $app_bin missing (expected Go release output)" >&2
     exit 1
   fi
   if [[ ! -f "$helper_bin" ]]; then
@@ -113,14 +108,13 @@ main() {
   # anywhere — hashed here (pass-1 helper, still carrying the placeholder) and later copied
   # byte-for-byte into Contents/Resources/cli-src/, so the hash pass-2's helper ships with is
   # guaranteed to match exactly what the bundle actually contains.
-  local cli_stage
-  cli_stage="$(mktemp -d)"
-  mkdir -p "$cli_stage/vendor/bin" "$cli_stage/vendor/kernel" "$cli_stage/cli/commands" "$cli_stage/cli/lib" "$cli_stage/cli/pf" "$cli_stage/build/lib" "$cli_stage/gui"
+  cli_stage="$(mktemp -d)" || exit 1
+  trap cleanup EXIT
+  mkdir -p "$cli_stage/vendor/bin" "$cli_stage/vendor/kernel" "$cli_stage/cli/commands" "$cli_stage/cli/lib" "$cli_stage/cli/pf" "$cli_stage/build/lib" "$cli_stage/resources"
   if ! cp "$REPO_ROOT/install.sh" "$cli_stage/install.sh"; then
     echo "package-app: HARD-STOP — failed to stage install.sh" >&2
     exit 1
   fi
-  chmod +x "$cli_stage/install.sh"
   if ! cp "$REPO_ROOT"/vendor/bin/* "$cli_stage/vendor/bin/"; then
     echo "package-app: HARD-STOP — failed to stage vendor/bin/*" >&2
     exit 1
@@ -138,8 +132,8 @@ main() {
     echo "package-app: HARD-STOP — failed to stage cli/pf/*.tmpl" >&2
     exit 1
   fi
-  if ! cp "$REPO_ROOT/gui/Info.plist" "$cli_stage/gui/Info.plist"; then
-    echo "package-app: HARD-STOP — failed to stage canonical gui/Info.plist" >&2
+  if ! cp "$REPO_ROOT/resources/Info.plist" "$cli_stage/resources/Info.plist"; then
+    echo "package-app: HARD-STOP — failed to stage canonical resources/Info.plist" >&2
     exit 1
   fi
   if ! cp "$REPO_ROOT/build/sources.lock" "$cli_stage/build/sources.lock"; then
@@ -155,14 +149,12 @@ main() {
   local guest_lock="${NTFSMAC_GUEST_LOCK:-$REPO_ROOT/build/guest.lock}"
   if ! "$REPO_ROOT/build/lib/guest-artifact.sh" "$guest_archive" "$guest_lock"; then
     echo "package-app: HARD-STOP — bundled guest check failed" >&2
-    rm -rf "$cli_stage"
     exit 1
   fi
   mkdir -p "$cli_stage/vendor/guest"
   if ! cp "$guest_archive" "$cli_stage/vendor/guest/guest.tar.xz" ||
     ! cp "$guest_lock" "$cli_stage/build/guest.lock"; then
     echo "package-app: HARD-STOP — failed to stage the bundled guest" >&2
-    rm -rf "$cli_stage"
     exit 1
   fi
   if [[ -d "$REPO_ROOT/vendor/kernel" ]]; then
@@ -177,20 +169,26 @@ main() {
     NTFSMAC_VENDOR_BIN_DIR="$cli_stage/vendor/bin" \
     NTFSMAC_SHIPPED_TREE="$cli_stage" "$REPO_ROOT/build/verify-runtime-alpine.sh"; then
     echo "package-app: HARD-STOP — staged runtime Alpine pin verification failed" >&2
-    rm -rf "$cli_stage"
     exit 1
   fi
+
+  # Runtime tools are data in the signed bundle. Compress only after checking
+  # the Alpine pins, then hash exactly what the helper will stage and verify.
+  local tool
+  for tool in "$cli_stage"/vendor/bin/*; do
+    [[ -f "$tool" && ! -L "$tool" ]] || exit 1
+    /usr/bin/gzip -n -- "$tool" || exit 1
+  done
+  find "$cli_stage" -type f -exec chmod 0644 {} + || exit 1
 
   echo "package-app: computing cli-src content hash (pass-1 helper binary as a hashing tool)"
   local tree_hash
   tree_hash="$("$helper_bin" --print-tree-hash "$cli_stage")" || {
     echo "package-app: HARD-STOP — failed to compute cli-src tree hash" >&2
-    rm -rf "$cli_stage"
     exit 1
   }
   if [[ -z "$tree_hash" ]]; then
     echo "package-app: HARD-STOP — empty cli-src tree hash" >&2
-    rm -rf "$cli_stage"
     exit 1
   fi
 
@@ -253,16 +251,16 @@ SWIFT
     echo "package-app: HARD-STOP — failed to copy $xpc_bin" >&2
     exit 1
   fi
-  if ! cp "$gui_bin" "$APP/Contents/MacOS/$GUI_BIN_NAME"; then
-    echo "package-app: HARD-STOP — failed to copy $gui_bin" >&2
+  if ! cp "$app_bin" "$APP/Contents/MacOS/$APP_BIN_NAME"; then
+    echo "package-app: HARD-STOP — failed to copy $app_bin" >&2
     exit 1
   fi
-  if ! cp "$REPO_ROOT/gui/Info.plist" "$APP/Contents/Info.plist"; then
-    echo "package-app: HARD-STOP — failed to copy gui/Info.plist" >&2
+  if ! cp "$REPO_ROOT/resources/Info.plist" "$APP/Contents/Info.plist"; then
+    echo "package-app: HARD-STOP — failed to copy resources/Info.plist" >&2
     exit 1
   fi
-  if ! cp "$REPO_ROOT/gui/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"; then
-    echo "package-app: HARD-STOP — failed to copy gui/Resources/AppIcon.icns" >&2
+  if ! cp "$REPO_ROOT/resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"; then
+    echo "package-app: HARD-STOP — failed to copy resources/AppIcon.icns" >&2
     exit 1
   fi
   if ! cp "$helper_bin" "$APP/Contents/Library/LaunchServices/$helper_label"; then
@@ -274,13 +272,16 @@ SWIFT
   # (/Users/<name>/...). Strip them (symbol names stay, so crash backtraces still read), then
   # refuse to ship a binary that still names this checkout or home folder. Signing comes after.
   local shipped leak
-  for shipped in "$APP/Contents/MacOS/$GUI_BIN_NAME" "$APP/Contents/MacOS/$XPC_BIN_NAME" "$APP/Contents/Library/LaunchServices/$helper_label"; do
+  # The Go linker already strips NTFSGo. Never run Mach-O strip on it.
+  for shipped in "$APP/Contents/MacOS/$XPC_BIN_NAME" "$APP/Contents/Library/LaunchServices/$helper_label"; do
     if ! xcrun strip -S "$shipped"; then
       echo "package-app: HARD-STOP — failed to strip debug info from ${shipped##*/}" >&2
       exit 1
     fi
+  done
+  for shipped in "$APP/Contents/MacOS/$APP_BIN_NAME" "$APP/Contents/MacOS/$XPC_BIN_NAME" "$APP/Contents/Library/LaunchServices/$helper_label"; do
     for leak in "$REPO_ROOT" "$HOME"; do
-      if [[ -n "$leak" && "$leak" != / ]] && grep -qaF "$leak" "$shipped"; then
+      if [[ -n "$leak" && "$leak" != / ]] && LC_ALL=C grep -qaF "$leak" "$shipped"; then
         echo "package-app: HARD-STOP — ${shipped##*/} still names a build-machine path; shipped binaries must not name this machine" >&2
         exit 1
       fi
@@ -293,10 +294,13 @@ SWIFT
   local cli_src="$APP/Contents/Resources/cli-src"
   if ! cp -R "$cli_stage/." "$cli_src"; then
     echo "package-app: HARD-STOP — failed to copy staged cli-src into the bundle" >&2
-    rm -rf "$cli_stage"
     exit 1
   fi
-  rm -rf "$cli_stage"
+
+  if [[ "$("$helper_bin" --print-tree-hash "$cli_src")" != "$tree_hash" ]]; then
+    echo "package-app: HARD-STOP — packaged cli-src tree hash changed" >&2
+    exit 1
+  fi
 
   echo "package-app: ad-hoc signing helper binary"
   if ! codesign -s - --force --identifier "$helper_label" -r="designated => identifier \"$helper_label\"" "$APP/Contents/Library/LaunchServices/$helper_label" 2>&1; then
@@ -310,7 +314,7 @@ SWIFT
     exit 1
   fi
 
-  # The gui binary is intentionally not signed standalone here: it has no adjacent Info.plist
+  # The Go binary is intentionally not signed standalone here: it has no adjacent Info.plist
   # at this point (no meaningful identifier to set), and the outer-bundle sign below fully
   # re-signs it anyway once Contents/Info.plist is in place.
   echo "package-app: ad-hoc signing outer bundle"
@@ -319,6 +323,10 @@ SWIFT
     exit 1
   fi
 
+  if ! codesign --verify --strict --deep --all-architectures "$APP"; then
+    echo "package-app: HARD-STOP — bundle verification failed" >&2
+    exit 1
+  fi
   echo "package-app: done — $APP"
 }
 

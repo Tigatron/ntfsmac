@@ -18,7 +18,7 @@ setup() {
 cat <<'OUT'
   101  51200   3.0 /usr/local/ntfsgo/bin/anylinuxfs
   102   4096   0.5 /usr/local/ntfsgo/libexec/vmnet-helper
-  103  81920   1.0 /Applications/NTFSGo.app/Contents/MacOS/ntfsgo-gui
+  103  81920   1.0 /Applications/NTFSGo.app/Contents/MacOS/NTFSGo
   104   2048   0.0 /Library/PrivilegedHelperTools/io.github.tigatron.ntfsgo.helper
   105  99999  50.0 /Applications/Some App.app/Contents/MacOS/Some App
   106   1000   0.0 /usr/bin/anylinuxfs-lookalike

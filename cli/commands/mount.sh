@@ -3,7 +3,36 @@
 set -u
 # Neither tracing nor inherited export attributes may copy a key into logs or sibling processes.
 set +x +a
-unset ALFS_PASSPHRASE recovery_key entered_key credential
+mount_env_error() {
+  echo 'mount: unable to clear inherited BitLocker credentials' >&2
+  exit 1
+}
+
+# Bash 3.2 can enumerate non-identifiers but cannot unset them.
+for key_name in "${!ALFS_PASSPHRASE@}"; do
+  [[ "$key_name" == *[!a-zA-Z0-9_]* ]] || unset "$key_name"
+done
+unset key_name recovery_key entered_key credential
+
+# Read only the NUL-delimited environment, never credential stdin. The final
+# empty record proves env succeeded. Pass only names, never values, to env -u.
+mount_env_checked=0
+mount_env_args=()
+while IFS= LC_ALL=C read -r -d '' mount_env_entry; do
+  case "$mount_env_entry" in
+    ALFS_PASSPHRASE*=*) mount_env_args+=(-u "${mount_env_entry%%=*}") ;;
+    '') mount_env_checked=1 ;;
+  esac
+done < <(/usr/bin/env -0 2>/dev/null && printf '\0')
+[[ "$mount_env_checked" == 1 ]] || mount_env_error
+if (( ${#mount_env_args[@]} )); then
+  [[ "${BASH_SOURCE[0]}" == "$0" && -z "${NTFSMAC_MOUNT_ENV_REEXEC:-}" ]] || mount_env_error
+  export NTFSMAC_MOUNT_ENV_REEXEC=1
+  shopt -s execfail
+  exec /usr/bin/env "${mount_env_args[@]}" /bin/bash -- "$0" "$@"
+  mount_env_error
+fi
+unset mount_env_entry mount_env_checked mount_env_args NTFSMAC_MOUNT_ENV_REEXEC
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 # Audit F6: as root, refuse to run (or source anything else) from a tree another account can write.
@@ -25,15 +54,22 @@ usage() {
   echo "usage: mount.sh [--fs-driver ntfs-3g|ntfs3] [--read-only] [--ignore-permissions] [--preserve-private-relay] [--bitlocker-credential-stdin] <device> [mount_point]" >&2
 }
 
-# Runs one mount with a credential read from stdin. A subshell scopes the signal trap and the
-# credential variable. The credential reaches anylinuxfs only as ALFS_PASSPHRASE in that one
-# process's environment (see run_anylinuxfs_mount): never argv, never a file on disk. anylinuxfs's
-# --key-file wants a regular file and copies it into the rootfs, so a pipe there fails live.
+# Read into the caller's unexported recovery_key. Bound the entire stream to one byte
+# beyond 256 bytes plus optional LF. With NUL as the delimiter, read succeeds on
+# either NUL or overflow. Only EOF can terminate a valid request, even after a LF.
+read_mount_credential() {
+  local LC_ALL=C
+  if IFS= read -r -d '' -n 258 recovery_key; then return 1; fi
+  recovery_key="${recovery_key%$'\n'}"
+  [[ -n "$recovery_key" && ${#recovery_key} -le 256 && "$recovery_key" != *$'\n'* && "$recovery_key" != *$'\r'* ]]
+}
+
+# Scope the key and signal trap to one mount. Only _run_bitlocker_backend sets
+# ALFS_PASSPHRASE at exec time. --key-file would copy a file into the guest.
 run_mount_with_stdin_credential() (
   local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}"
   local recovery_key=""
-  IFS= read -r recovery_key || true
-  if [[ -z "$recovery_key" || ${#recovery_key} -gt 256 || "$recovery_key" == *$'\n'* || "$recovery_key" == *$'\r'* ]]; then
+  if ! read_mount_credential; then
     echo "mount: invalid or empty BitLocker password or recovery key" >&2
     return 1
   fi
@@ -94,8 +130,7 @@ cmd_mount() {
         export NTFSMAC_PRESERVE_PRIVATE_RELAY="1"
         shift
         ;;
-      # Read from stdin. Only the single anylinuxfs child gets ALFS_PASSPHRASE
-      # (upstream cli.rs). Keep the key out of argv, files, logs and state.
+      # Only the selected backend receives the key in its private environment.
       --bitlocker-credential-stdin|--recovery-key-stdin)
         recovery_key_stdin="1"
         shift

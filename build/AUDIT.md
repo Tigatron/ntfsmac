@@ -126,10 +126,9 @@ decision, not because it changed the package list — it didn't.
 - **No XPC/signing change (§0.3 unaffected).** ext uses blkid auto-detect + kernel mount —
   no `--fs-driver`, no passphrase, no helper/bundle-id touch. L1 (ntfs-3g default) is
   untouched: `--fs-driver` remains an NTFS-only option.
-- **Wiring:** `cli/lib/list-drives.sh` and `gui/Drives/DriveScanner.swift` switched from
-  `anylinuxfs list --microsoft` to bare `anylinuxfs list` + a client-side allow-set
-  `{ntfs, exfat, BitLocker, ext2, ext3, ext4}` (mirrors `WINDOWS_FS_TYPES` + ext). Out-of-
-  scope Linux FS (btrfs/xfs/zfs/LUKS/LVM) returned by bare `list` are dropped client-side.
+- `cli/lib/list-drives.sh` filters `anylinuxfs list` for NTFS, BitLocker and ext volumes.
+  `internal/volume` handles discovery for both Go clients. macOS handles exFAT natively.
+  The clients exclude btrfs, xfs, zfs, LUKS and LVM.
   Note: the kernel image also has `xfs.ko`/`btrfs.ko`/`f2fs.ko`/`ntfs3.ko` built-in and
   `zfs.ko`/`spl.ko` loadable, but those are deliberately NOT wired into the allow-set — ext
   is the approved scope.

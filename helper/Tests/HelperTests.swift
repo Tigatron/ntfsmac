@@ -706,7 +706,7 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     try FileManager.default.createDirectory(at: scriptDir, withIntermediateDirectories: true)
     let scriptPath = scriptDir.appendingPathComponent("install.sh")
     try content.write(to: scriptPath, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath.path)
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: scriptPath.path)
     guard let hash = computeTreeHash(at: scriptDir) else {
         struct HashFailure: Error {}
         throw HashFailure()
@@ -731,6 +731,7 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     #expect(runner.calls.count == 1)
     #expect(runner.calls[0].executablePath.hasPrefix("\(stagingRoot)/stage-"), "must stage under the injected root-owned staging root, never /tmp")
     #expect(runner.calls[0].executablePath.hasSuffix("/cli-src/install.sh"))
+    #expect(!FileManager.default.isExecutableFile(atPath: scriptPath.path))
     #expect(runner.calls[0].executablePath != scriptPath.path, "must execute from isolated root-owned staging directory to prevent TOCTOU")
     #expect(runner.calls[0].arguments == ["--no-path-link", "--product", "app", "--prefix", installPrefix])
 }
@@ -1548,7 +1549,7 @@ struct FakeCodeInspector: ClientCodeInspecting {
     func inspect(auditToken: audit_token_t, expectedIdentifier: String) -> ClientCodeInfo? { info }
 }
 
-private let goodExe = URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/MacOS/ntfsgo-gui")
+private let goodExe = URL(fileURLWithPath: "/Applications/NTFSGo.app/Contents/MacOS/NTFSGo")
 private let goodEmbedded = URL(fileURLWithPath:
     "/Applications/NTFSGo.app/Contents/Library/LaunchServices/io.github.tigatron.ntfsgo.helper")
 private let helperDigest = Data(repeating: 0xAB, count: 32)
@@ -1608,8 +1609,8 @@ private func policy(info: ClientCodeInfo?,
 @Test func embeddedHelperPathRequiresAppBundleLayout() {
     #expect(embeddedHelperURL(forClientExecutable: goodExe, helperLabel: "io.github.tigatron.ntfsgo.helper") == goodEmbedded)
     for bad in ["/usr/local/bin/ntfsgo",
-                "/Applications/ntfsgo/Contents/MacOS/ntfsgo-gui",
-                "/Applications/NTFSGo.app/MacOS/ntfsgo-gui",
+                "/Applications/ntfsgo/Contents/MacOS/NTFSGo",
+                "/Applications/NTFSGo.app/MacOS/NTFSGo",
                 "/Applications/NTFSGo.app/Contents/Resources/ntfsgo"] {
         #expect(embeddedHelperURL(forClientExecutable: URL(fileURLWithPath: bad),
                                   helperLabel: "io.github.tigatron.ntfsgo.helper") == nil, "\(bad)")

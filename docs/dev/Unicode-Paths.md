@@ -2,7 +2,7 @@
 
 This note documents how `ntfsgo` handles non-ASCII volume labels, spaces, parentheses, percent
 sequences (`%20`), and literal backslash sequences (`\040`, `\134`) across the host `anylinuxfs`
-build, CLI wrappers, and Swift GUI.
+build, shell wrappers, Go CLI and MyGo desktop.
 
 ## Root causes addressed
 
@@ -73,7 +73,7 @@ build, CLI wrappers, and Swift GUI.
      `tests/live/verify-nfs-transport.sh`, and `cli/lib/security-transaction.sh` share this
      strict IPv4 and export-shape validation; raw-IP `ntfsgo-<dev>` alias agreement is checked
      against the resolved session/status device in `security-transaction.sh`, `unmount.sh`, and
-     the Swift GUI (`diagnose.sh` and `verify-nfs-transport.sh` inspect `mount`/`nfsstat`
+     the shared Go volume scanner (`diagnose.sh` and `verify-nfs-transport.sh` inspect `mount`/`nfsstat`
      without querying `anylinuxfs status`).
    - `cli/lib/security-transaction.sh` validates a global one-to-one bijection across the
      `anylinuxfs status` snapshot using a strict line allowlist (requiring newline-terminated
@@ -101,27 +101,13 @@ build, CLI wrappers, and Swift GUI.
      selection, and reuses that post-selection identity for both `anylinuxfs unmount` and
      `security_teardown_session` without issuing a third pre-unmount `status` lookup.
 
-3. **Swift GUI (`gui/Actions/FinderOpener.swift`, `gui/Actions/MountController.swift`,
-   `gui/Actions/MountSnapshot.swift`)**
-   - `FinderOpener` uses the observed mount point directly, removes format-string interpolation
-     of paths in `NSLog`, parses all status entries before filtering so duplicate device rows or
-     distinct devices sharing a raw or canonically equivalent path fail closed without opening
-     Finder, refuses fallback to a label-derived path if another active device occupies that path
-     (exact or NFC-equivalent), and matches Rust's `char::is_control`
-     (`Unicode.GeneralCategory.control`) so ZWJ emoji labels are preserved on fallback.
-   - `AnyLinuxFSStatusParser` and `NativeMountTableReader` preserve raw kernel strings without
-     re-decoding literal `\040` backslashes, and `NativeMountTableReader.readNFSResult()` surfaces
-     `getmntinfo` failures as `MOUNT_STATE_SOURCE_UNAVAILABLE` rather than a silent empty table.
-   - `RealMountSnapshotProvider` distinguishes `.local` device sources (requiring valid
-     `/mnt/<name>` exports and non-conflicting `ntfsgo-<dev>` aliases), strict `172.16.0.0/12`
-     vmnet `/mnt/<name>` fallback sources (carrying an optional `ntfsgo-<dev>` export device),
-     and third-party NAS or malformed `.local` sources. Positive pairing requires exact raw UTF-8
-     byte equality and a compatible ntfsgo source (never a third-party NAS, non-`/mnt/`
-     `172.16/12` export, or mismatched `ntfsgo-<dev>` alias), while Unicode NFC canonical
-     equivalence is used negatively to detect NFC/NFD conflicts across `.local`, raw-IP, and
-     third-party entries. Conflicts collapse to one row per device marked `isAmbiguous = true`
-     with `warningCode = "MOUNT_STATE_AMBIGUOUS"` so `MountController` keeps the row unverified
-     without triggering debounced external-unmount cleanup.
+3. **Desktop and CLI (`internal/volume`, `internal/desktop`)**
+   - Both clients use the same volume scanner. Preserve raw mount paths when matching kernel
+     entries and verified exports. Reject conflicting device aliases and NFC-equivalent paths.
+     A raw IP export needs a matching live session at the observed path.
+   - Desktop actions repeat `Scan` and `Resolve` before using a mount point. Finder receives
+     the exact path as one argument after `--`. The renderer can supply a device ID and
+     snapshot token, never a replacement path.
    - **Helper custom-path boundary**: `helper/HelperProtocol.swift` keeps its existing
      `isValidVolumesPath` metacharacter blocklist (e.g. parentheses and quotes remain disallowed
      in user-supplied custom `mountPoint` / path-based `unmount` XPC arguments; automatic volume
@@ -163,7 +149,7 @@ The results below describe the inherited `pr/unicode-paths` work. Commands and a
   - Patched host `anylinuxfs` release build (`build_anylinuxfs` with static `libblkid`, `otool -L`
     and `codesign -v --strict` check) plus `cargo test --locked --release` for `anylinuxfs` and
     host unit tests for `common-utils` and `vmproxy`.
-  - `swift build && swift test --no-parallel` across `NtfsmacGUITests` and `HelperTests`.
+  - `swift build && swift test --no-parallel` across the former Swift UI and helper suites. Current coverage lives in `swift test` and `go test -mod=readonly ./...`.
 - **Verified locally (real hardware on Apple Silicon macOS)**:
   - Tested against a backed-up physical external MBR USB NTFS partition carrying a Chinese
     volume label using an isolated staging prefix built from this branch (`50/50` checks passed,
@@ -179,7 +165,7 @@ The results below describe the inherited `pr/unicode-paths` work. Commands and a
       `tests/live/verify-security-transaction.sh` pass; `ntfsgo diagnose --json` (both
       unprivileged user and root) reports `healthy: true`, `expected_vmnet`, and enforced
       security sessions with zero volume-label or mount-path leaks; and a Swift harness linked
-      against `NtfsmacGUI`/`HelperShared` confirms `NativeMountTableReader` (`getmntinfo(3)`),
+      against the former UI and `HelperShared` confirmed `NativeMountTableReader` (`getmntinfo(3)`),
       `MountTableParser`, authoritative `RealMountSnapshotProvider` parity, and `FinderOpener`
       path resolution (via a spy workspace).
     - Read-write persistence and boundary checks: nested CJK, spaces, parentheses, ` on `, `%20`,
@@ -198,7 +184,7 @@ The results below describe the inherited `pr/unicode-paths` work. Commands and a
     acceptance suites.
 - **Not covered by automated CI and not yet executed locally**:
   - `build.command gui` / DMG packaging and interactive `.app` / SMJobBless GUI click-through
-    (live Swift verification ran the production `NtfsmacGUI` snapshot and `FinderOpener` code
+    (live Swift verification ran the former Swift snapshot and `FinderOpener` code
     against real kernel mounts with a spy workspace rather than launching Finder from the
     packaged app bundle).
   - Directory listing of pre-existing >255-UTF-8-byte filenames created on Windows when viewed

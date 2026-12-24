@@ -6,7 +6,13 @@
 
 Use the fork's [private vulnerability reporting form](https://github.com/Tigatron/ntfsmac/security/advisories/new) if available, or contact the fork maintainer privately. Keep sensitive details out of public issues. Include the affected build or commit, macOS version and hardware, the component, steps to reproduce and the expected impact. Remove credentials, recovery keys, personal paths and network addresses from attachments.
 
-Report any way to bypass authorization or caller verification, execute user-controlled code as root, select another device, tamper with a staged runtime, escape the guest network or remove another installation's data. Relevant code includes `helper/`, `gui/Helper/`, `gui/FirstRun/`, the install and mount scripts, Go Core and the backend patches.
+Report any way to bypass authorization or caller verification, execute user-controlled code as root, select another device, tamper with a staged runtime, escape the guest network or remove another installation's data. Relevant code includes `helper/`, `xpc/`, `internal/xpc/`, `internal/desktop/`, the install and mount scripts, Go Core and the backend patches.
+
+## Desktop boundary
+
+The workbench and popover load embedded files into ephemeral WebViews. Navigation is limited to the two local MyGo pages. Popups, developer tools and external resources are disabled. Render labels, paths, names and errors as text. Disk actions accept a device ID, snapshot token, allowlisted verb and, for a BitLocker mount, a one-use credential. The WebView receives the identity type, verification flags and an opaque snapshot token. Raw volume UUIDs, disk UUIDs and attachment tokens stay on the native side. Go scans again and resolves the token before acting. Finder and clipboard actions use the observed mount point. Native mounts cannot be unmounted through this interface.
+
+Production requests use only the sibling `Contents/MacOS/ntfsgo-xpc` bridge. It rechecks supplied media identity around authorization. A managed mode change requires another scan between unmount and mount. `--demo` uses simulated state and has no system clipboard, directory picker or drive reader.
 
 ## Privileged operations
 
@@ -19,9 +25,9 @@ NTFSGo is ad-hoc signed (`codesign -s -`) and unnotarized. An identifier alone c
 | Action | Administrator prompt |
 | --- | --- |
 | Mount or unmount | Every action |
-| Unmount all or quit with drives mounted | Once for the group |
+| Change a managed mount mode | Separate approvals for unmount and mount |
 | First-run helper installation and setup | Once for both steps |
-| Uninstall from Preferences | Once for the two removal steps |
+| Remove dependencies and uninstall the helper | Separate approvals for the two steps |
 | List drives, read security status or check Full Disk Access | None |
 | Shell CLI mount, unmount or uninstall | Every invocation |
 
@@ -29,17 +35,19 @@ The one-shot bridge reads a single request on stdin. It rejects mutations when p
 
 ### BitLocker credentials
 
-Go sends a password or recovery key as JSON on the stdin of `ntfsgo-xpc`. The bridge passes the value as an XPC argument to the helper. The helper pipes one line to `mount.sh` on stdin through the CLI dispatcher. The script keeps the value in unexported shell variables. Only one root `anylinuxfs mount` invocation receives `ALFS_PASSPHRASE` in its private environment. The watchdog, `pfctl` and security transaction commands receive no key. A failed credentialed mount requires a fresh request.
+Go sends a password or recovery key as JSON on the stdin of `ntfsgo-xpc`. The bridge passes the value as an XPC argument to the helper. The helper pipes one line to `mount.sh` on stdin through the CLI dispatcher. The script clears inherited `ALFS_PASSPHRASE*` variables, disables tracing and accepts one line of 1–256 bytes with an optional final LF. It holds the value in unexported shell variables until it sets `ALFS_PASSPHRASE` in the private environment of a single root `anylinuxfs mount` process. A failed attempt requires a fresh request.
 
-The backend forwards the passphrase to the guest for unlocking. `build/lib/unicode-paths.patch` strips every `ALFS_PASSPHRASE*` variable from host subprocesses, including `mount`, `diskutil` and the shell that runs `open`. For credentialed mounts the script discards both backend stdout and stderr to prevent accidental echoes. Shell tracing is disabled. NTFSGo keeps credentials out of argv, disk files, logs, audit records and `ops/` state.
+Backend stdin is forwarded to a console PTY that can echo input to an on-disk log before the guest disables echo. The private passphrase channel bypasses that PTY. In the guest, `vmproxy` feeds `cryptsetup` through a private pipe. The script also discards backend stdout and stderr. The watchdog, `pfctl` and security transaction commands receive no key. `build/lib/unicode-paths.patch` and `build/lib/patch-unplug-watch.sh` strip `ALFS_PASSPHRASE*` from host child processes. Credentials stay out of argv, disk files, logs, audit records and `ops/` state.
 
-This is the pinned backend's only noninteractive interface that avoids a key file. `--key-file` would copy a file into the guest rootfs. A process able to inspect the privileged backend or guest can observe the credential.
+`--key-file` would copy a file into the guest rootfs. A process able to inspect the privileged backend or guest can observe the credential.
 
 The helper publishes public per-device progress under `/var/run/io.github.tigatron.ntfsgo/ops`. The Go client keeps the latest 200 audit entries in the user profile. Both formats exclude mount paths, labels, credentials and command output.
 
 ## Files, installation and updates
 
-The helper verifies the bundled runtime tree against its embedded SHA-256 manifest in root-owned staging under `/private/var/db/io.github.tigatron.ntfsgo`. It uses `/Library/Application Support/io.github.tigatron.ntfsgo/runtime` with root ownership and non-writable ancestry for untrusted users. It must never select executables via a user's PATH or Homebrew. A legacy staged tree at `/usr/local/ntfsgo` is eligible for cleanup only with the helper's marker and no active NFS mount.
+The helper verifies the bundled runtime tree against its embedded SHA-256 manifest in root-owned staging under `/private/var/db/io.github.tigatron.ntfsgo`. Runtime tools are compressed data in the bundle. Only after verification does the helper enable its private copy of the installer, which expands the tools to fixed destinations. It uses `/Library/Application Support/io.github.tigatron.ntfsgo/runtime` with root ownership and non-writable ancestry for untrusted users. It must never select executables via a user's PATH or Homebrew. A legacy staged tree at `/usr/local/ntfsgo` is eligible for cleanup only with the helper's marker and no active NFS mount.
+
+The installer prepares a full runtime in a private sibling directory. Each host tool must be a signed Mach-O executable with an arm64 slice. The guest `vmproxy` must be a 64-bit AArch64 ELF executable. The installer rechecks the NFS mount table before publishing the entire directory with `renamex_np`. It aborts without deleting the old runtime if validation or atomic publication fails.
 
 The shell installer defaults to `/usr/local/ntfsgo` and checks the prefix and its ancestors. A user-managed installation (including a Homebrew Cellar) can be modified by the installing account. Running its commands as root trusts that account. The CLI rejects trees writable by other accounts. Never recursively change ownership in a user's home or follow a user-created symlink for a privileged write.
 
@@ -49,5 +57,5 @@ The app and CLI share `~/Library/Application Support/ntfsgo` and `~/Library/Logs
 
 - Validate device identifiers against `^disk[0-9]+(s[0-9]+)?$` in the CLI and GUI/helper before passing them to external commands. Treat labels and paths as data. Match explicit `/mnt/ntfsgo-<device>` aliases to the expected device. Reject ambiguous ownership. For the 255 UTF-8 byte component limit, see [Unicode paths](docs/dev/Unicode-Paths.md).
 - Use `ntfs-3g` by default. `ntfs3` requires an explicit `--fs-driver ntfs3`. NFS stays `soft` over a host-only vmnet `/30` bridge to reduce hot-unplug risk.
-- The root mount transaction tracks its PF child anchor `com.apple/ntfsgo-<session>`, PF enable reference and optional exact VPN-bypass route under `/var/run/io.github.tigatron.ntfsgo/security`. Measure enforcement before the backend readiness check completes. The helper's read-only `securityStatus` rechecks live state. The GUI shows success for `enforced` or deliberately `notRequired` with Private Relay preserved. A VPN capturing the guest route fails isolation. Unknown results remain unverified.
+- The root mount transaction tracks its PF child anchor `com.apple/ntfsgo-<session>`, PF enable reference and optional exact VPN-bypass route under `/var/run/io.github.tigatron.ntfsgo/security`. Measure enforcement before the backend readiness check completes. The helper's read-only `securityStatus` rechecks live state. Only `overall=enforced` indicates full enforcement. Preserving Private Relay skips PF blocking rules and reports `pf_policy=notRequired`. Even with a verified private link and a safe route, this leaves `overall=notEnforced` (`SECURITY_INCOMPLETE`). A VPN capturing the guest route fails isolation. Unknown results remain unverified.
 - Teardown must never flush global PF rules, delete a default route or release another session's resources. Preserve retryable state when clean removal cannot be proven.

@@ -20,8 +20,9 @@ Other approaches or workarounds you've thought about.
 
 ## Which part of ntfsgo does this affect?
 
-- [ ] CLI (`cli/`)
-- [ ] GUI menu-bar app (`gui/`)
+- [ ] Go CLI and shell runtime (`internal/cli/`, `cli/`)
+- [ ] MyGo desktop and tray (`internal/desktop/`)
+- [ ] XPC bridge (`xpc/`, `internal/xpc/`)
 - [ ] Privileged helper (`helper/`)
 - [ ] Build pipeline (`build/`)
 - [ ] Docs

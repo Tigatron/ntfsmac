@@ -1,15 +1,8 @@
 #!/bin/bash
 # install.sh — 2-install-sh (PLAN.md §6, L4, L7, L10).
 #
-# Installs the CLI + vendored binaries from this repo tree into a stable prefix.
-# Refuses non-arm64 (L7). Runtime files are staged to a fresh inode, checked when Mach-O, and
-# atomically renamed into place. This avoids executing a partially overwritten binary and avoids
-# macOS retaining stale code-signature state on an in-place update. It does not change Gatekeeper,
-# SIP, provenance, or any system-wide policy. Verifies anylinuxfs's ad-hoc signature before
-# enabling it (build-all.sh already `codesign -s -`
-# signs anylinuxfs; vmnet-helper/vmproxy get formally signed by 2-signing, the
-# next unit — not duplicated here). NTFSMAC_REPO defaults to Tigatron/ntfsmac (L10 — the
-# repo owner placeholder must never appear literally in this file).
+# Prepare a complete runtime on fresh inodes in a private sibling directory.
+# Publish it with one macOS rename so a failed upgrade leaves the old tree intact.
 set -uo pipefail
 
 NTFSMAC_REPO="${NTFSMAC_REPO:-Tigatron/ntfsmac}"
@@ -78,7 +71,7 @@ refuse_insecure_prefix() {
 
 verify_signature() {
   local bin="$1"
-  if ! codesign -v "$bin" >/dev/null 2>&1; then
+  if ! /usr/bin/codesign --verify --strict --all-architectures "$bin" >/dev/null 2>&1; then
     echo "install.sh: HARD-STOP — $bin failed signature verification, refusing to enable" >&2
     return 1
   fi
@@ -88,34 +81,46 @@ strip_quarantine() {
   xattr -d com.apple.quarantine "$1" >/dev/null 2>&1 || true
 }
 
-# Never overwrite a running/signed executable in place. On macOS 26.6.1 that left the old vnode's
-# signature state attached to new bytes: `codesign --verify` passed, but the kernel logged
-# `load code signature error 2` and killed the process. A same-directory rename is atomic and
-# gives the installed payload a fresh inode. Mach-O payloads are verified before publication;
-# the guest-only Linux vmproxy is copied through the same atomic path but is not code-signed.
+# Destinations are new files inside the private stage. Bundles contain compressed
+# tools, standalone releases ship the same files uncompressed. Never execute them.
 install_runtime_file() {
-  local source="$1" destination="$2" staged
-  staged="$(mktemp "${destination}.new.XXXXXX")" || return 1
-  if ! /bin/cp -X "$source" "$staged"; then
-    rm -f "$staged"
+  local source="$1" destination="$2" format
+  if [[ -f "$source" && ! -L "$source" ]]; then
+    /bin/cp -X "$source" "$destination" || return 1
+  elif [[ -f "$source.gz" && ! -L "$source.gz" ]]; then
+    /usr/bin/gzip -dc -- "$source.gz" > "$destination" || return 1
+  else
+    echo "install.sh: HARD-STOP — missing runtime tool: $source" >&2
     return 1
   fi
-  chmod 755 "$staged" || { rm -f "$staged"; return 1; }
-  strip_quarantine "$staged"
-  if grep -q 'Mach-O' < <(/usr/bin/file "$staged"); then
-    verify_signature "$staged" || { rm -f "$staged"; return 1; }
-  fi
-  /bin/mv -f "$staged" "$destination" || { rm -f "$staged"; return 1; }
+  chmod 755 "$destination" || return 1
+  strip_quarantine "$destination"
+  format="$(LC_ALL=C /usr/bin/file -b "$destination")" || return 1
+  case "${source##*/}" in
+    anylinuxfs|vmnet-helper|init-rootfs)
+      if [[ "$format" != *"Mach-O 64-bit executable arm64"* ]]; then
+        echo "install.sh: HARD-STOP — $source must be an arm64 Mach-O executable" >&2
+        return 1
+      fi
+      verify_signature "$destination" || return 1
+      ;;
+    vmproxy)
+      if [[ "$format" != 'ELF 64-bit LSB '*executable*'ARM aarch64'* ]]; then
+        echo "install.sh: HARD-STOP — $source must be an ELF 64-bit ARM aarch64 executable" >&2
+        return 1
+      fi
+      ;;
+    *) return 1 ;;
+  esac
 }
 
 install_binaries() {
-  mkdir -p "$PREFIX/bin" "$PREFIX/libexec"
+  mkdir -p "$PREFIX/bin" "$PREFIX/libexec" || return 1
 
   install_runtime_file "$REPO_ROOT/vendor/bin/anylinuxfs" "$PREFIX/bin/anylinuxfs" || return 1
 
   local bin
   for bin in vmnet-helper vmproxy init-rootfs; do
-    [[ -f "$REPO_ROOT/vendor/bin/$bin" ]] || continue
     install_runtime_file "$REPO_ROOT/vendor/bin/$bin" "$PREFIX/libexec/$bin" || return 1
   done
   # gvproxy is no longer shipped (mounts are vmnet-only); drop the copy older installs left.
@@ -131,29 +136,24 @@ install_binaries() {
   # copyLinuxModules() reads it from prefixDir/lib/modules.squashfs (real path, read
   # from vendor/src/anylinuxfs/init-rootfs/main.go — confirmed the only consumer).
   if [[ -f "$REPO_ROOT/vendor/kernel/modules.squashfs" ]]; then
-    mkdir -p "$PREFIX/lib"
+    mkdir -p "$PREFIX/lib" || return 1
     cp "$REPO_ROOT/vendor/kernel/modules.squashfs" "$PREFIX/lib/modules.squashfs" || return 1
   fi
 }
 
-# install_guest — the guest every release ships (T16c): vendor/guest/guest.tar.xz plus its
+# verify_guest — the guest every release ships (T16c): vendor/guest/guest.tar.xz plus its
 # build/guest.lock (sha256 + runtime version), installed to libexec/ntfsmac/guest/ where
 # runtime-alpine.sh unpacks it offline on the first mount. Prints "bundled" or "none". A source
 # checkout without a built guest installs none (anylinuxfs's network first boot stays available);
 # half a guest, or an archive that doesn't match its lock, is a HARD-STOP.
-install_guest() {
-  local archive="$REPO_ROOT/vendor/guest/guest.tar.xz" lock="$REPO_ROOT/build/guest.lock" dest want sum
-  dest="$PREFIX/libexec/ntfsmac/guest"
+verify_guest() {
+  local archive="$REPO_ROOT/vendor/guest/guest.tar.xz" lock="$REPO_ROOT/build/guest.lock" want sum
   # A git checkout has the committed build/guest.lock but no archive (it's git-ignored) until
   # build/build-guest.sh runs. Release trees have no .git, so the half-guest HARD-STOP below holds.
   if [[ ! -e "$archive" && ( ! -e "$lock" || -d "$REPO_ROOT/.git" ) ]]; then
     if [[ -e "$lock" ]]; then
       echo "install.sh: no built guest in this checkout (run build/build-guest.sh to bundle one); the first mount downloads it" >&2
     fi
-    rm -rf "$dest"
-    # The one install that may set the guest up online (runtime-alpine.sh); release installs
-    # never get this marker, so a damaged one refuses to download instead.
-    mkdir -p "$dest" && printf 'developer install without a built guest\n' > "$dest/online-setup-allowed" || return 1
     echo none
     return 0
   fi
@@ -176,54 +176,55 @@ install_guest() {
     echo "install.sh: HARD-STOP — the guest archive does not match the sha256 in build/guest.lock" >&2
     return 1
   fi
-  rm -rf "$dest"
-  mkdir -p "$dest" || return 1
-  install -m 644 "$archive" "$dest/guest.tar.xz" || return 1
-  install -m 644 "$lock" "$dest/guest.lock" || return 1
   echo bundled
 }
 
+install_guest() {
+  local dest="$PREFIX/libexec/ntfsmac/guest"
+  mkdir -p "$dest" || return 1
+  if [[ "$1" == none ]]; then
+    printf 'developer install without a built guest\n' > "$dest/online-setup-allowed" || return 1
+  else
+    install -m 644 "$REPO_ROOT/vendor/guest/guest.tar.xz" "$dest/guest.tar.xz" || return 1
+    install -m 644 "$REPO_ROOT/build/guest.lock" "$dest/guest.lock" || return 1
+  fi
+}
+
 install_cli() {
-  mkdir -p "$PREFIX/libexec/ntfsmac/commands" "$PREFIX/libexec/ntfsmac/lib" "$PREFIX/libexec/ntfsmac/pf"
+  local target="${1:-$PREFIX}" libexec
+  mkdir -p "$PREFIX/libexec/ntfsmac/commands" "$PREFIX/libexec/ntfsmac/lib" "$PREFIX/libexec/ntfsmac/pf" || return 1
   cp "$REPO_ROOT"/cli/commands/*.sh "$PREFIX/libexec/ntfsmac/commands/" || return 1
   cp "$REPO_ROOT"/cli/lib/*.sh "$PREFIX/libexec/ntfsmac/lib/" || return 1
   cp "$REPO_ROOT"/cli/pf/*.tmpl "$PREFIX/libexec/ntfsmac/pf/" || return 1
 
-  # gui/Info.plist is the single product-version source. Keep an exact snapshot beside the
+  # resources/Info.plist is the single product-version source. Keep an exact snapshot beside the
   # installed resolver so CLI-only/Homebrew installs do not depend on an app bundle or duplicate
   # release/build constants in shell code.
-  if [[ ! -r "$REPO_ROOT/gui/Info.plist" ]]; then
-    echo "install.sh: HARD-STOP — canonical product metadata missing: $REPO_ROOT/gui/Info.plist" >&2
+  if [[ ! -r "$REPO_ROOT/resources/Info.plist" ]]; then
+    echo "install.sh: HARD-STOP — canonical product metadata missing: $REPO_ROOT/resources/Info.plist" >&2
     return 1
   fi
-  cp "$REPO_ROOT/gui/Info.plist" "$PREFIX/libexec/ntfsmac/lib/product-info.plist" || return 1
+  cp "$REPO_ROOT/resources/Info.plist" "$PREFIX/libexec/ntfsmac/lib/product-info.plist" || return 1
 
-  # Copy lock.sh and sources.lock so ntfsgo diagnose can verify the kernel pin on installed
-  # systems — best-effort only: these are diagnostic-only and their absence must never prevent
-  # the core CLI (mount/unmount) from installing. The files may be absent from older app bundles
-  # that were packaged before build/package-app.sh staged them into cli-src/.
-  if [[ -f "$REPO_ROOT/build/lib/lock.sh" ]]; then
-    cp "$REPO_ROOT/build/lib/lock.sh" "$PREFIX/libexec/ntfsmac/lib/lock.sh" 2>/dev/null || \
-      echo "install.sh: WARN — could not copy build/lib/lock.sh (diagnose kernel-pin check will be unavailable)" >&2
-  fi
-  if [[ -f "$REPO_ROOT/build/sources.lock" ]]; then
-    cp "$REPO_ROOT/build/sources.lock" "$PREFIX/libexec/ntfsmac/sources.lock" 2>/dev/null || \
-      echo "install.sh: WARN — could not copy build/sources.lock (diagnose kernel-pin check will be unavailable)" >&2
-  fi
+  cp "$REPO_ROOT/build/lib/lock.sh" "$PREFIX/libexec/ntfsmac/lib/lock.sh" || return 1
+  cp "$REPO_ROOT/build/sources.lock" "$PREFIX/libexec/ntfsmac/sources.lock" || return 1
+  /usr/bin/plutil -lint "$PREFIX/libexec/ntfsmac/lib/product-info.plist" >/dev/null || return 1
 
-  chmod +x "$PREFIX"/libexec/ntfsmac/commands/*.sh || return 1
-  [[ -f "$PREFIX/libexec/ntfsmac/lib/lock.sh" ]] && chmod +x "$PREFIX/libexec/ntfsmac/lib/lock.sh"
+  chmod 755 "$PREFIX"/libexec/ntfsmac/commands/*.sh "$PREFIX"/libexec/ntfsmac/lib/*.sh || return 1
 
   local f
   for f in "$PREFIX"/libexec/ntfsmac/commands/*.sh "$PREFIX"/libexec/ntfsmac/lib/*.sh; do
+    /bin/bash -n "$f" || return 1
     strip_quarantine "$f"
   done
 
-  cat > "$PREFIX/bin/ntfsgo" <<DISPATCH
+  # The final path is data, even when a developer prefix includes shell metacharacters.
+  printf -v libexec '%q' "$target/libexec/ntfsmac" || return 1
+  cat > "$PREFIX/bin/ntfsgo" <<DISPATCH || return 1
 #!/bin/bash
 # Generated by install.sh — dispatches to \$PREFIX/libexec/ntfsmac/commands/*.sh.
 set -u
-LIBEXEC="$PREFIX/libexec/ntfsmac"
+LIBEXEC=$libexec
 
 print_help() {
   cat <<'HELP'
@@ -252,7 +253,8 @@ case "\$sub" in
   *) echo "ntfsgo: unknown command '\$sub'" >&2; print_help >&2; exit 1 ;;
 esac
 DISPATCH
-  chmod +x "$PREFIX/bin/ntfsgo" || return 1
+  /bin/bash -n "$PREFIX/bin/ntfsgo" || return 1
+  chmod 755 "$PREFIX/bin/ntfsgo" || return 1
   strip_quarantine "$PREFIX/bin/ntfsgo"
 }
 
@@ -337,17 +339,88 @@ wipe_anylinuxfs_store() {
 
 # refuse_while_mounted — D10: never replace a runtime underneath a live mount.
 refuse_while_mounted() {
-  if grep -q . < <(mount -t nfs 2>/dev/null); then
+  local mounts
+  if ! mounts="$(mount -t nfs 2>/dev/null)"; then
+    echo "install.sh: HARD-STOP — cannot read the NFS mount table" >&2
+    return 1
+  fi
+  if [[ -n "$mounts" ]]; then
     echo "install.sh: HARD-STOP — an NFS mount is active; unmount it (ntfsgo unmount) and re-run. Nothing was changed." >&2
     return 1
   fi
 }
 
-# reset_install_tree — D10: drop every script, marker and template a previous version left in
-# libexec/ntfsmac (the guest was already replaced by install_guest), so an update is a fresh install.
-reset_install_tree() {
-  [[ -d "$PREFIX/libexec/ntfsmac" && ! -L "$PREFIX/libexec/ntfsmac" ]] || return 0
-  find "$PREFIX/libexec/ntfsmac" -mindepth 1 -maxdepth 1 ! -name guest -exec rm -rf {} + 2>/dev/null || true
+# The prefix may also contain unrelated entries. Copy only those into the new
+# tree, without following links or applying runtime ownership changes to them.
+preserve_other_files() (
+  local old="$1" dest="$2" dir path rel
+  shopt -s nullglob dotglob
+  for dir in '' bin/ lib/ libexec/; do
+    for path in "$old/$dir"*; do
+      rel="${path#"$old/"}"
+      case "$rel" in
+        bin|lib|libexec|bin/ntfsgo|bin/anylinuxfs|lib/modules.squashfs|libexec/ntfsmac|\
+        libexec/vmnet-helper|libexec/vmproxy|libexec/init-rootfs|libexec/Image|libexec/Image-4K|libexec/gvproxy) continue ;;
+      esac
+      mkdir -p "$dest/$dir" || return 1
+      [[ ! -e "$dest/$rel" && ! -L "$dest/$rel" ]] || return 1
+      /bin/cp -pRP "$path" "$dest/$rel" || return 1
+    done
+  done
+)
+
+stage_runtime() (
+  # Keep the mktemp parent private while preparing final directory modes.
+  umask 022
+  local PREFIX="$1" target="$2" product="$3" guest="$4" file
+  install_guest "$guest" || return 1
+  install_binaries || return 1
+  install_cli "$target" || return 1
+  if [[ "$product" == app ]]; then
+    printf 'app\n' > "$PREFIX/libexec/ntfsmac/product" || return 1
+  fi
+  # A glob still succeeds if only one required library was omitted from the bundle.
+  for file in commands/{mount,unmount,diagnose,uninstall}.sh \
+    lib/{install-tree-check,interactive-select,list-drives,list-for-app,lock,mount-table,nfs-mount}.sh \
+    lib/{pf-anchor,pf-teardown,resolve-vendor-bin,route-guard,run-with-progress,runtime-alpine}.sh \
+    lib/{security-status,security-transaction,validate-device,version,vm-sizing}.sh \
+    pf/ntfsmac.anchor.tmpl sources.lock; do
+    [[ -s "$PREFIX/libexec/ntfsmac/$file" ]] || { echo "install.sh: missing $file" >&2; return 1; }
+  done
+  for file in libexec/Image lib/modules.squashfs; do
+    if [[ -e "$target/$file" && ! -s "$PREFIX/$file" ]]; then
+      echo "install.sh: HARD-STOP — upgrade would remove $file" >&2
+      return 1
+    fi
+  done
+  if [[ $EUID -eq 0 ]]; then
+    chown -R root:wheel "$PREFIX" || return 1
+  fi
+  chmod -R u=rwX,go=rX "$PREFIX" || return 1
+  preserve_other_files "$target" "$PREFIX" || return 1
+)
+
+# macOS mv cannot atomically replace a nonempty directory. Call renamex_np
+# through the system JavaScript bridge with paths as data. RENAME_SWAP (2)
+# leaves the old runtime in the private stage. RENAME_EXCL (4) creates a new
+# install only if the destination is still absent. Never fall back to deletion.
+publish_runtime() {
+  local previous="$2" flags=4
+  if [[ "$previous" != absent ]]; then
+    if [[ -L "$PREFIX" || ! -d "$PREFIX" || "$(/usr/bin/stat -f '%d:%i' "$PREFIX")" != "$previous" ]]; then
+      echo "install.sh: HARD-STOP — installation directory changed during staging" >&2
+      return 1
+    fi
+    flags=2
+  fi
+  /usr/bin/osascript -l JavaScript - "$1" "$PREFIX" "$flags" <<'JXA'
+function run(args) {
+  ObjC.bindFunction('renamex_np', ['int', ['char *', 'char *', 'unsigned int']])
+  if ($.renamex_np(args[0], args[1], Number(args[2])) !== 0) {
+    throw Error('install.sh: atomic runtime publication failed')
+  }
+}
+JXA
 }
 
 # True when running as root. NTFSMAC_INSTALL_ASSUME_ROOT=1 is a test seam that can only make the
@@ -456,32 +529,41 @@ main() {
   esac
 
   refuse_non_arm64 || exit 1
+  PREFIX="${PREFIX%/}"
+  if [[ "$PREFIX" == / || "$PREFIX" != /* || "$PREFIX/" == *'/../'* || "$PREFIX/" == *'/./'* || "$PREFIX" == *'//'* ]]; then
+    echo "install.sh: HARD-STOP — invalid installation prefix" >&2
+    exit 1
+  fi
   refuse_insecure_prefix || exit 1
-  # Check the install tree before install_guest or reset_install_tree can delete anything.
-  if [[ -L "$PREFIX" || -L "$PREFIX/bin" || -L "$PREFIX/bin/ntfsgo" || -L "$PREFIX/libexec" ||
-        -L "$PREFIX/libexec/ntfsmac" || ( -e "$PREFIX/libexec/ntfsmac/commands" && ! -f "$PREFIX/bin/ntfsgo" ) ]]; then
+  local dir
+  for dir in "$PREFIX" "$PREFIX/bin" "$PREFIX/lib" "$PREFIX/libexec" "$PREFIX/libexec/ntfsmac"; do
+    if [[ -L "$dir" || ( -e "$dir" && ! -d "$dir" ) ]]; then
+      echo "install.sh: HARD-STOP — unsafe installation directory '$dir'" >&2
+      exit 1
+    fi
+  done
+  if [[ -L "$PREFIX/bin/ntfsgo" || ( -e "$PREFIX/libexec/ntfsmac/commands" && ! -f "$PREFIX/bin/ntfsgo" ) ]]; then
     echo "install.sh: HARD-STOP — another installation owns '$PREFIX'" >&2
     exit 1
   fi
   refuse_while_mounted || exit 1
-  # The guest is checked first so a bad one stops the install before anything else is written.
-  local guest
-  guest="$(install_guest)" || exit 1
-  reset_install_tree
-  install_binaries || exit 1
-  install_cli || exit 1
-  if [[ "$product" == app ]]; then
-    printf 'app\n' > "$PREFIX/libexec/ntfsmac/product" || exit 1
-  else
-    rm -f "$PREFIX/libexec/ntfsmac/product"
+  local guest parent stage previous=absent
+  if [[ -d "$PREFIX" ]]; then
+    previous="$(/usr/bin/stat -f '%d:%i' "$PREFIX")" || exit 1
   fi
-
-  # Enforce root:wheel ownership and strip group/other write permissions.
-  if [[ $EUID -eq 0 ]]; then
-    chown -R root:wheel "$PREFIX" 2>/dev/null || true
-    chmod -R u=rwX,go=rX "$PREFIX" 2>/dev/null || true
-    chmod -R go-w "$PREFIX" 2>/dev/null || true
-  fi
+  guest="$(verify_guest)" || exit 1
+  parent="$(dirname -- "$PREFIX")" || exit 1
+  mkdir -p "$parent" || exit 1
+  stage="$(mktemp -d "$parent/.ntfsgo-install.XXXXXXXX")" || exit 1
+  trap '/bin/rm -rf -- "$stage"' EXIT
+  trap 'exit 1' HUP INT TERM
+  stage_runtime "$stage/runtime" "$PREFIX" "$product" "$guest" || exit 1
+  refuse_while_mounted || exit 1
+  # Do not report an interrupted upgrade after the atomic exchange has succeeded.
+  trap '' HUP INT TERM
+  publish_runtime "$stage/runtime" "$previous" || exit 1
+  /bin/rm -rf -- "$stage" || echo "install.sh: WARN — could not remove the old runtime in $stage" >&2
+  trap - EXIT HUP INT TERM
 
   [[ -z "$skip_link" ]] && link_into_path
 

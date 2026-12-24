@@ -32,7 +32,7 @@ teardown() {
 
 @test "install ships no gvproxy and removes one an older install left" {
   mkdir -p "$WORK/repo/vendor/bin" "$WORK/repo/vendor/kernel" "$WORK/prefix/libexec"
-  printf 'a\n' > "$WORK/repo/vendor/bin/anylinuxfs"
+  touch "$WORK/repo/vendor/bin/"{anylinuxfs,vmnet-helper,vmproxy,init-rootfs}
   printf 'stale\n' > "$WORK/repo/vendor/bin/gvproxy"
   printf 'old\n' > "$WORK/prefix/libexec/gvproxy"
   run bash -c 'source "$1/install.sh"; REPO_ROOT="$2"; PREFIX="$3"

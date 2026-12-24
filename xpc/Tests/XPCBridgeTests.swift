@@ -193,6 +193,23 @@ private final class LocalHelper: NSObject, NSXPCListenerDelegate {
         }
     }
 
+    @Test func desktopUnmountRechecksTheSelectedDeviceAfterAuthorization() {
+        let input = Data(#"{"action":"unmount","source":"gui","device":"disk91s1","target":"disk91s1","expected_token":"session"}"#.utf8)
+        var checks = 0
+        let result = Bridge.handle(input, session: { true }, confirm: { _ in false }, checkMedia: { device, token, write in
+            checks += 1
+            #expect(device == "disk91s1" && token == "session" && !write)
+            return checks == 1
+        }, authorize: { _, operation, send in
+            #expect(operation == .unmount)
+            return send(Data())
+        }, send: { _, _ in
+            Issue.record("Replaced media reached the helper")
+            return .success()
+        })
+        #expect(checks == 2 && result.error?.code == "ERR_MEDIA_CHANGED")
+    }
+
     @Test func disablingConfirmationStillChecksMedia() {
         let input = Data(#"{"action":"mount","device":"disk91s1","expected_token":"session","confirm_target":false}"#.utf8)
         var checks = 0

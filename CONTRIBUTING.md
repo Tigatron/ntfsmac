@@ -22,7 +22,8 @@ scoped to this fork, including when testing alongside an upstream installation.
   your home path, user or host name, or a URL with a password, and gives the same sha256 for
   the same guest. If `build/guest.lock` then changes, you built a different guest from the
   committed one: don't commit it unless you're releasing.
-- GUI build: `swift build` via `Package.swift`, or open in Xcode.
+- Use Go 1.27.5 and Swift 6. Run `go run -mod=readonly ./cmd/ntfsgo --demo` for a desktop preview. MyGo embeds the local ES modules and CSS directly. Keep `resources/tray.png` and `internal/desktop/assets/tray.png` identical.
+- `swift build` builds the helper and bridge. After preparing the guest and backend, `build/package-app.sh` builds the Go executable, pins the runtime manifest in a second Swift build and signs all three executables. The app uses `resources/Info.plist` and `resources/AppIcon.icns`.
 - Interactive release build: double-click `build.command`, or run
   `./build.command [cli|gui|both]`. It reuses the repository's existing build scripts and
   writes verified CLI and/or GUI artifacts under `dist/`; it does not install them. Missing
@@ -31,7 +32,8 @@ scoped to this fork, including when testing alongside an upstream installation.
 
 ## Testing
 
-- Run `swift test` and `go test -mod=readonly ./...` for the clients and Go Core (top-level `vendor/` stores non-Go backend artifacts, so `-mod=readonly` or `GOFLAGS=-mod=readonly` is required).
+- Run `swift test`, `go vet -mod=readonly ./...`, `CGO_ENABLED=0 go test -mod=readonly -count=1 ./...` and `CGO_ENABLED=1 go test -mod=readonly -race -count=1 ./...`. The top-level `vendor/` stores backend artifacts. Leave it intact.
+- Verify `codesign --verify --strict --deep --all-architectures dist/NTFSGo.app`. Run its `Contents/MacOS/NTFSGo` with `--demo --inspect`, `--cli list --json` and `--cli diagnose --json`. Keep device listings private.
 - Use `bats tests/cli/runtime-alpine.bats` with the relevant test files. Some packaging tests require built backend binaries.
 - Follow [the live test guide](tests/live/README.md) for tests requiring a physical drive.
 
@@ -52,7 +54,7 @@ scoped to this fork, including when testing alongside an upstream installation.
 2. `./build.command both`. Packaging refuses to run without a guest that matches
    `build/guest.lock` and this checkout's runtime version.
 3. Name the CLI archive `ntfsgo-cli-v<version>.tar.gz` and keep `NTFSGo.dmg`.
-   Use `CFBundleShortVersionString.CFBundleVersion` from `gui/Info.plist` for `<version>`.
+   Use `CFBundleShortVersionString.CFBundleVersion` from `resources/Info.plist` for `<version>`. Keep `helper/Info.plist` in sync.
    Before enabling updates, provision the fork's release verification key, rebuild and test
    the offline Ed25519 signature. Attach `NTFSGo.dmg.sig` beside the DMG and CLI archive.
    Include `vendor/guest/ntfsgo-guest-source.tar`, corresponding backend and kernel sources,

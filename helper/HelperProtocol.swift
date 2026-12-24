@@ -3,8 +3,8 @@ import Security
 import Darwin
 import CryptoKit
 
-// Shared between the privileged helper (`ntfsgo-helper`) and the GUI client
-// (`gui/Helper/HelperClient.swift`). PLAN.md §3: the XPC interface is the trust boundary —
+// Shared between the privileged helper and the one-shot XPC bridge.
+// PLAN.md §3: the XPC interface is the trust boundary —
 // everything in this file is untrusted input until `validateDevice` / `isValidUnmountTarget`
 // says otherwise, and the helper re-validates independently of whatever the GUI already checked.
 
@@ -957,8 +957,8 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         }
         defer { close(script) }
         var source = stat()
-        guard fstat(script, &source) == 0, source.st_mode & S_IFMT == S_IFREG, source.st_mode & 0o111 != 0 else {
-            reply(nil, "rejected: bundled install.sh is not executable")
+        guard fstat(script, &source) == 0, source.st_mode & S_IFMT == S_IFREG else {
+            reply(nil, "rejected: bundled install.sh must be a regular file")
             return
         }
         let cliSrcDir = URL(fileURLWithPath: path).deletingLastPathComponent()
@@ -1010,6 +1010,12 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             return
         }
         let stagedScriptPath = stagedCliSrcDir.appendingPathComponent("install.sh")
+        // The signed bundle contains data only under Resources. Activate only
+        // the verified private copy, never the original in the user's app.
+        guard chmod(stagedScriptPath.path, 0o700) == 0 else {
+            reply(nil, "rejected: cannot enable verified runtime installer")
+            return
+        }
         let result = runner.run(stagedScriptPath.path, ["--no-path-link", "--product", "app", "--prefix", installPrefix])
         if result.exitCode == 0 {
             try? expectedCLITreeHash.write(toFile: markerPath, atomically: true, encoding: .utf8)

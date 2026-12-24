@@ -12,7 +12,13 @@ setup() {
   cat > "$STUB_DIR/anylinuxfs" <<STUB
 #!/bin/bash
 echo "\$@" >> "$CALL_LOG"
-[[ -n "\${ALFS_PASSPHRASE+x}" ]] && printf '%s\n' "\$ALFS_PASSPHRASE" >> "$STUB_DIR/anylinuxfs.passphrase"
+if [[ -n "\${ALFS_PASSPHRASE+x}" ]]; then
+  [[ \$1 == mount ]] || exit 11
+  IFS= read -r -n 1 byte && exit 12
+  observed=\$ALFS_PASSPHRASE
+  unset ALFS_PASSPHRASE
+  builtin printf '%s' "\$observed" | /usr/bin/shasum -a 256 >> "$STUB_DIR/backend.digest"
+fi
 exit 0
 STUB
   chmod +x "$STUB_DIR/anylinuxfs"
@@ -108,24 +114,27 @@ STUB
   [[ "$output" == *"--nfs-options soft,ro,nosuid,nodev"* ]]
 }
 
-@test "BitLocker recovery key reaches anylinuxfs as ALFS_PASSPHRASE, never argv or a key file" {
+@test "BitLocker key reaches only the private mount environment, never backend stdin or argv" {
   local recovery_key="111111-222222-333333-444444-555555-666666-777777-888888"
   run "$SCRIPT" --bitlocker-credential-stdin disk2s1 <<< "$recovery_key"
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
   [[ "$output" != *"--key-file"* ]] || false
   [[ "$output" != *"$recovery_key"* ]] || false
-  run cat "$STUB_DIR/anylinuxfs.passphrase"
-  [ "$output" == "$recovery_key" ]
+  builtin printf '%s' "$recovery_key" | /usr/bin/shasum -a 256 | cmp - "$STUB_DIR/backend.digest"
 }
 
 @test "only the single BitLocker backend receives the credential, including while the watchdog runs" {
-  export TRACE_DIR="$STUB_DIR"
+  export TRACE_DIR="$STUB_DIR" ALFS_PASSPHRASE=old ALFS_PASSPHRASE1=old ALFS_PASSPHRASE2=old
   cat > "$STUB_DIR/anylinuxfs" <<'STUB'
 #!/bin/bash
 [[ "$1" == mount && "${ALFS_PASSPHRASE:-}" == fixture-secret && "$*" != *fixture-secret* ]] || exit 11
+IFS= read -r -n 1 byte && exit 12
+key=$ALFS_PASSPHRASE
+unset ALFS_PASSPHRASE
+compgen -v ALFS_PASSPHRASE >/dev/null && exit 13
 printf 'called\n' >> "$TRACE_DIR/backend"
-printf '%s\n' "$ALFS_PASSPHRASE" >&2
+printf '%s\n' "$key" >&2
 /bin/sleep 0.4
 exit "${BACKEND_EXIT:-0}"
 STUB
@@ -133,7 +142,7 @@ STUB
 #!/bin/bash
 name=${0##*/}
 printf '%s\n' "$name" >> "$TRACE_DIR/observed"
-if [[ -n "${ALFS_PASSPHRASE+x}" || "${credential:-}${recovery_key:-}$*" == *fixture-secret* ]]; then
+if compgen -v ALFS_PASSPHRASE >/dev/null || [[ "${credential:-}${recovery_key:-}$*" == *fixture-secret* ]]; then
   printf '%s\n' "$name" >> "$TRACE_DIR/leak"
 fi
 case "$name" in
@@ -168,6 +177,8 @@ STUB
     [[ "$output" != *fixture-secret* ]]
     [ "$(cat "$STUB_DIR/backend")" = called ]
     [ ! -e "$STUB_DIR/leak" ]
+    run grep -rF 'fixture-secret' "$HOME" "$STUB_DIR/backend" "$STUB_DIR/observed"
+    [ "$status" -eq 1 ]
   done
   for cmd in sleep mount pfctl security-transaction; do
     grep -qx "$cmd" "$STUB_DIR/observed"
@@ -177,7 +188,7 @@ STUB
 @test "a mount without a credential passes no ALFS_PASSPHRASE" {
   run "$SCRIPT" disk2s1 < /dev/null
   [ "$status" -eq 0 ]
-  [ ! -e "$STUB_DIR/anylinuxfs.passphrase" ]
+  [ ! -e "$STUB_DIR/backend.digest" ]
 }
 
 @test "empty BitLocker recovery key is rejected before invoking anylinuxfs" {
@@ -185,6 +196,91 @@ STUB
   [ "$status" -ne 0 ]
   [[ "$output" == *"invalid or empty BitLocker password or recovery key"* ]] || false
   [ ! -f "$CALL_LOG" ]
+}
+
+@test "BitLocker counts UTF-8 bytes: reject 86 Chinese characters, accept 256 bytes" {
+  local key
+  key="$(printf '中%.0s' {1..85})"
+  LC_ALL=en_US.UTF-8 run "$SCRIPT" --bitlocker-credential-stdin disk91s1 <<< "${key}中"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invalid or empty BitLocker"* ]]
+  [ ! -e "$CALL_LOG" ]
+  [ ! -e "$STUB_DIR/diskutil.calls" ]
+  LC_ALL=en_US.UTF-8 run "$SCRIPT" --bitlocker-credential-stdin disk91s1 <<< "${key}x"
+  [ "$status" -eq 0 ]
+  builtin printf '%s' "${key}x" | /usr/bin/shasum -a 256 | cmp - "$STUB_DIR/backend.digest"
+}
+
+@test "BitLocker rejects a second line, even empty or unterminated" {
+  local input
+  for input in 'key\nsecond\n' 'key\n\n' 'key\nx'; do
+    run "$SCRIPT" --bitlocker-credential-stdin disk91s1 < <(printf '%b' "$input")
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"invalid or empty BitLocker"* ]]
+  done
+  [ ! -e "$CALL_LOG" ]
+  [ ! -e "$STUB_DIR/diskutil.calls" ]
+}
+
+@test "BitLocker rejects embedded CR and NUL including NUL after the final LF" {
+  local input
+  for input in 'a\rb' 'a\0b\n' 'key\n\0'; do
+    run "$SCRIPT" --bitlocker-credential-stdin disk91s1 < <(printf '%b' "$input")
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"invalid or empty BitLocker"* ]]
+  done
+  [ ! -e "$CALL_LOG" ]
+  [ ! -e "$STUB_DIR/diskutil.calls" ]
+}
+
+@test "mount clears every inherited ALFS_PASSPHRASE variable on entry" {
+  export ALFS_PASSPHRASE=old ALFS_PASSPHRASE1=first ALFS_PASSPHRASE2=second ALFS_PASSPHRASE_EXTRA=extra
+  run /bin/bash -c 'source "$1"; ! compgen -v ALFS_PASSPHRASE' _ "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "mount strips ALFS_PASSPHRASE-HYPHEN and ALFS_PASSPHRASE.foo with and without stdin credentials" {
+  export TRACE_DIR="$STUB_DIR" NTFSMAC_ANYLINUXFS_BIN="$STUB_DIR/anylinuxfs"
+  # Inspect the actual exec environment, including keys invisible to shell variable checks.
+  cat > "$STUB_DIR/anylinuxfs" <<'STUB'
+#!/usr/bin/python3
+import os, sys
+command = os.path.basename(sys.argv[0])
+if command == 'anylinuxfs':
+    command = sys.argv[1]
+if command == 'mount' and os.environ.get('ALFS_PASSPHRASE') == 'stdin-fixture':
+    del os.environ['ALFS_PASSPHRASE']
+    command = 'mount-stdin'
+count = sum(key.startswith('ALFS_PASSPHRASE') for key in os.environ)
+with open(os.path.join(os.environ['TRACE_DIR'], 'observed'), 'a') as trace:
+    print(command, count, file=trace)
+STUB
+  cp "$STUB_DIR/anylinuxfs" "$STUB_DIR/diskutil"
+  local -a inherited=('ALFS_PASSPHRASE-HYPHEN=secret' 'ALFS_PASSPHRASE.foo=secret' 'ALFS_PASSPHRASE_EXTRA=old')
+  local mode
+  for mode in mount mount-stdin; do
+    : > "$STUB_DIR/observed"
+    if [[ "$mode" == mount ]]; then
+      run /usr/bin/env "${inherited[@]}" "$SCRIPT" disk91s1 </dev/null
+    else
+      run /usr/bin/env "${inherited[@]}" "$SCRIPT" --bitlocker-credential-stdin disk91s1 <<< 'stdin-fixture'
+    fi
+    [ "$status" -eq 0 ]
+    [[ "$output" != *stdin-fixture* && "$output" != *secret* ]]
+    grep -qx "$mode 0" "$STUB_DIR/observed"
+    grep -qx 'diskutil 0' "$STUB_DIR/observed"
+    run grep -v ' 0$' "$STUB_DIR/observed"
+    [ "$status" -eq 1 ]
+  done
+}
+
+@test "mount fails closed if an inherited passphrase survives re-exec" {
+  run /usr/bin/env NTFSMAC_MOUNT_ENV_REEXEC=1 'ALFS_PASSPHRASE-HYPHEN=secret' "$SCRIPT" disk91s1 </dev/null
+  [ "$status" -eq 1 ]
+  [ "$output" = 'mount: unable to clear inherited BitLocker credentials' ]
+  [ ! -e "$CALL_LOG" ]
+  [ ! -e "$STUB_DIR/diskutil.calls" ]
 }
 
 @test "GUI mode fails closed when the encryption probe fails" {
@@ -206,7 +302,13 @@ if [[ "\$1" == "list" ]]; then
   exit 0
 fi
 echo "\$@" >> "$CALL_LOG"
-[[ -n "\${ALFS_PASSPHRASE+x}" ]] && printf '%s\n' "\$ALFS_PASSPHRASE" >> "$STUB_DIR/anylinuxfs.passphrase"
+if [[ -n "\${ALFS_PASSPHRASE+x}" ]]; then
+  [[ \$1 == mount ]] || exit 11
+  IFS= read -r -n 1 byte && exit 12
+  observed=\$ALFS_PASSPHRASE
+  unset ALFS_PASSPHRASE
+  builtin printf '%s' "\$observed" | /usr/bin/shasum -a 256 >> "$STUB_DIR/backend.digest"
+fi
 exit 0
 STUB
   chmod +x "$STUB_DIR/anylinuxfs"
@@ -257,8 +359,7 @@ STUB
   run cat "$CALL_LOG"
   [[ "$output" == *"mount /dev/disk4"* ]] || false
   [[ "$output" != *"--key-file"* ]] || false
-  run cat "$STUB_DIR/anylinuxfs.passphrase"
-  [ "$output" == "$recovery_key" ]
+  builtin printf '%s' "$recovery_key" | /usr/bin/shasum -a 256 | cmp - "$STUB_DIR/backend.digest"
 }
 
 @test "interactive CLI prompt captures BitLocker credential when stdin is a terminal" {
@@ -269,7 +370,13 @@ if [[ "\$1" == "list" ]]; then
   exit 0
 fi
 echo "\$@" >> "$CALL_LOG"
-[[ -n "\${ALFS_PASSPHRASE+x}" ]] && printf '%s\n' "\$ALFS_PASSPHRASE" >> "$STUB_DIR/anylinuxfs.passphrase"
+if [[ -n "\${ALFS_PASSPHRASE+x}" ]]; then
+  [[ \$1 == mount ]] || exit 11
+  IFS= read -r -n 1 byte && exit 12
+  observed=\$ALFS_PASSPHRASE
+  unset ALFS_PASSPHRASE
+  builtin printf '%s' "\$observed" | /usr/bin/shasum -a 256 >> "$STUB_DIR/backend.digest"
+fi
 exit 0
 STUB
   chmod +x "$STUB_DIR/anylinuxfs"
@@ -305,8 +412,7 @@ os.close(master)
   run cat "$CALL_LOG"
   [[ "$output" != *"--key-file"* ]] || false
   [[ "$output" != *"test-interactive-key"* ]] || false
-  run cat "$STUB_DIR/anylinuxfs.passphrase"
-  [ "$output" == "test-interactive-key" ]
+  builtin printf '%s' 'test-interactive-key' | /usr/bin/shasum -a 256 | cmp - "$STUB_DIR/backend.digest"
 }
 
 
@@ -737,7 +843,8 @@ STUB
   [ "$status" -eq 0 ]
   [[ "$output" == *"security_prepare=enforced reason=PREMOUNT_TRANSPORT_MEASURED"* ]]
   [[ "$output" == *"security_pf_policy=notRequired reason=PF_PRESERVED_PRIVATE_RELAY"* ]]
-  [[ "$output" == *"security_overall=enforced reason=SECURITY_ENFORCED"* ]]
+  [[ "$output" == *"security_overall=notEnforced reason=SECURITY_INCOMPLETE"* ]]
+  grep -Fxq 'overall=notEnforced' "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   run cat "$STUB_DIR/route.calls"
   [[ "$output" == *"add -host 172.27.1.2 -interface bridge100"* ]]
   [ ! -f "$PFCTL_LOG" ]
@@ -774,5 +881,3 @@ STUB
   run cat "$attempts_file"
   [ "$output" -eq 2 ]
 }
-
-

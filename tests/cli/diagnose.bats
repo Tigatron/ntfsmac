@@ -6,8 +6,8 @@
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/cli/commands/diagnose.sh"
-  EXPECTED_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REPO_ROOT/gui/Info.plist")"
-  EXPECTED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$REPO_ROOT/gui/Info.plist")"
+  EXPECTED_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REPO_ROOT/resources/Info.plist")"
+  EXPECTED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$REPO_ROOT/resources/Info.plist")"
   FIXTURE_DIR="$(mktemp -d)"
 
   printf '#!/bin/bash\n[[ "${1:-}" == "--version" ]] && echo "anylinuxfs 0.18.0"\nexit 0\n' > "$FIXTURE_DIR/anylinuxfs"
@@ -378,7 +378,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
 @test "product version is resolved from project metadata rather than shell constants" {
   local product_info="$FIXTURE_DIR/Info.plist"
-  cp "$REPO_ROOT/gui/Info.plist" "$product_info"
+  cp "$REPO_ROOT/resources/Info.plist" "$product_info"
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 9.8" "$product_info"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 765" "$product_info"
   export NTFSMAC_PRODUCT_INFO_PLIST_OVERRIDE="$product_info"
@@ -494,7 +494,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   cp "$FIXTURE_DIR/sources.lock" "$custom_prefix/libexec/ntfsmac/sources.lock"
   cp "$REPO_ROOT/cli/lib/runtime-alpine.sh" "$custom_prefix/libexec/ntfsmac/lib/runtime-alpine.sh"
   cp "$REPO_ROOT/cli/lib/version.sh" "$custom_prefix/libexec/ntfsmac/lib/version.sh"
-  cp "$REPO_ROOT/gui/Info.plist" "$custom_prefix/libexec/ntfsmac/lib/product-info.plist"
+  cp "$REPO_ROOT/resources/Info.plist" "$custom_prefix/libexec/ntfsmac/lib/product-info.plist"
   chmod +x "$custom_prefix/libexec/ntfsmac/lib/lock.sh"
 
   # Copy modules.squashfs into $custom_prefix/lib

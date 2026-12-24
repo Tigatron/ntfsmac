@@ -144,6 +144,7 @@ write_state() {
   run "$SCRIPT" disk2s1
   [ "$status" -eq 0 ]
   [ "${lines[2]}" = "security_pf_policy=notRequired reason=PF_EVALUATED" ]
+  [ "${lines[3]}" = "security_overall=notEnforced reason=SECURITY_INCOMPLETE" ]
   [ ! -f "$PFCTL_LOG" ]
 }
 

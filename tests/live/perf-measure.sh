@@ -14,7 +14,7 @@ PERF_SCHEMA=1
 PERF_MIN_FREE_KIB=$((3 * 1024 * 1024))
 # Executable basenames that belong to ntfsgo. The libkrun VM runs inside the anylinuxfs process,
 # so its RSS is the guest memory the VM has touched.
-PERF_PROCESS_NAMES="anylinuxfs vmnet-helper gvproxy vmproxy ntfsgo-gui io.github.tigatron.ntfsgo.helper"
+PERF_PROCESS_NAMES="anylinuxfs vmnet-helper gvproxy vmproxy NTFSGo io.github.tigatron.ntfsgo.helper"
 
 perf_die() {
   printf 'perf-measure: %s\n' "$1" >&2

@@ -25,7 +25,7 @@ import Testing
                      "/a.app/Contents/MacOS/b\u{0}", "/a.app/Contents/MacOS/b\n", "/a.app/Contents/MacOS/" + String(repeating: "x", count: 4096)] {
             #expect(renderCLIShim(executablePath: path) == nil)
         }
-        let fallback = try makeExecutable("ntfsgo-gui")
+        let fallback = try makeExecutable("ntfsgo")
         #expect(manager.install(appBundleURL: app, forceBackup: false).ok)
         #expect(try String(contentsOf: shim, encoding: .utf8) == renderCLIShim(executablePath: realPath(fallback.path)))
         let main = try makeExecutable()
