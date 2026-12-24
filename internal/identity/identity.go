@@ -24,7 +24,7 @@ const (
 )
 
 // Version may be set at build time with -ldflags -X.
-var Version = "0.1.0-dev"
+var Version = "0.01-dev"
 
 var device = regexp.MustCompile(`^disk[0-9]+(s[0-9]+)?$`)
 

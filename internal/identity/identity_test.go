@@ -15,7 +15,7 @@ func TestProductIdentity(t *testing.T) {
 		{CLIShimPath, "/usr/local/bin/ntfsgo"}, {CLIShimMarker, "# NTFSGO_MANAGED_SHIM"},
 		{CLIBackupDir, "/Library/Application Support/io.github.tigatron.ntfsgo/cli-backups"},
 		{UserProfileRelPath, "Library/Application Support/ntfsgo"}, {UserLogsRelPath, "Library/Logs/ntfsgo"},
-		{Version, "0.1.0-dev"},
+		{Version, "0.01-dev"},
 	} {
 		if pair[0] != pair[1] {
 			t.Errorf("got %q, want %q", pair[0], pair[1])
