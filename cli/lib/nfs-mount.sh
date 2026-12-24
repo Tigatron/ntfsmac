@@ -62,6 +62,18 @@ ANYLINUXFS_BIN="${NTFSMAC_ANYLINUXFS_BIN:-$(resolve_vendor_bin anylinuxfs || tru
 nfs_mount_release_native() {
   local disk_ident="$1" tries="${NTFSMAC_NATIVE_RELEASE_TRIES:-20}" poll="${NTFSMAC_NATIVE_RELEASE_POLL:-3}"
   local out holder="" attempt=0
+  # An empty or unparseable table cannot establish that the device is absent.
+  # Require at least one genuine macOS mount entry (recognized source + " on /... "
+  # + known fstype in parentheses) before skipping diskutil, while checking found=1
+  # unconditionally so any mounted format of disk_ident always triggers unmount.
+  if [[ "${NTFSMAC_SKIP_MOUNT_VERIFY:-}" != "1" ]] && out="$(mount 2>/dev/null)" &&
+    awk -v disk_ident="$disk_ident" '
+      $1 == disk_ident && $2 == "on" { found=1 }
+      /^(\/.*|[^[:space:]:]+:[^[:space:]]+|map [A-Za-z0-9._-]+|devfs|fdesc|volfs|tmpfs|synthfs) on \/.* \((apfs|hfs|ntfs|exfat|msdos|fat32|nfs|smbfs|afpfs|webdav|devfs|autofs|nullfs|lifs|tmpfs|udf|cd9660|fdesc|fuse|macfuse|osxfuse|fuse-t|ntfs-3g|ntfs3|ext2|ext3|ext4|xfs|btrfs|zfs|virtiofs|9p|bindfs|ftp|acfs)(, [^()]+)*\)$/ { valid=1 }
+      END { exit !(valid && !found) }
+    ' <<< "$out"; then
+    return 0
+  fi
   while (( attempt < tries )); do
     attempt=$((attempt + 1))
     out="$(diskutil unmount "$disk_ident" 2>&1)" && return 0

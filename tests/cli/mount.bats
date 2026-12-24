@@ -300,6 +300,22 @@ STUB
   [ ! -e "$STUB_DIR/diskutil.calls" ]
 }
 
+@test "explicit GUI NTFS driver probes encryption exactly once and skips the full list" {
+  run "$SCRIPT" --fs-driver ntfs-3g --credential-required-error disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [ "$(grep '^list' "$CALL_LOG")" = 'list --microsoft' ]
+  grep -q '^mount /dev/disk2s1 ' "$CALL_LOG"
+}
+
+@test "noninteractive driver and permission overrides need no filesystem probe" {
+  run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  run "$SCRIPT" --ignore-permissions disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  run grep '^list' "$CALL_LOG"
+  [ "$status" -eq 1 ]
+}
+
 @test "GUI mode fails closed when the encryption probe fails" {
   cat > "$STUB_DIR/anylinuxfs" <<'STUB'
 #!/bin/bash
@@ -458,6 +474,104 @@ os.close(master)
   [[ "$output" == *"rsize=1048576"* ]] || false
   [[ "$output" == *"wsize=1048576"* ]] || false
   [[ "$output" == *"readahead=16"* ]]
+}
+
+stub_mount_table() {
+  unset NTFSMAC_SKIP_MOUNT_VERIFY
+  cat > "$STUB_DIR/mount" <<'STUB'
+#!/bin/bash
+if [[ "$*" == '-t nfs' ]]; then
+  echo 'disk2s1.local:/mnt/Test on /Volumes/Test (nfs, soft)'
+  exit 0
+fi
+printf '%s\n' "$MOUNT_TABLE"
+exit "${MOUNT_STATUS:-0}"
+STUB
+  chmod +x "$STUB_DIR/mount"
+}
+
+@test "native release skips an absent partition including a longer device with the same prefix" {
+  stub_mount_table
+  export MOUNT_TABLE=$'/dev/disk1s1 on / (apfs)\n/dev/disk2s10 on /Volumes/Other (ntfs)\n/dev/disk2s1 elsewhere'
+  run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [ ! -e "$STUB_DIR/diskutil.calls" ]
+  grep -q '^mount /dev/disk2s1 ' "$CALL_LOG"
+}
+
+@test "native release unmounts an exact device and retries a dissent with verification enabled" {
+  stub_mount_table
+  export MOUNT_TABLE=$'/dev/disk2s10 on /Volumes/Other (ntfs)\n/dev/disk2s1 on /Volumes/My Disk (ntfs)'
+  export NTFSMAC_NATIVE_RELEASE_POLL=0 NTFSMAC_NATIVE_RELEASE_TRIES=2
+  cat > "$STUB_DIR/diskutil" <<STUB
+#!/bin/bash
+echo "\$@" >> "$STUB_DIR/diskutil.calls"
+if [[ ! -e "$STUB_DIR/retried" ]]; then
+  touch "$STUB_DIR/retried"
+  echo 'dissented by PID 532 (/usr/bin/scand)'
+  exit 1
+fi
+STUB
+  run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'held by scand'* ]]
+  [ "$(cat "$STUB_DIR/diskutil.calls")" = $'unmount /dev/disk2s1\nunmount /dev/disk2s1' ]
+}
+
+@test "native release falls back to diskutil for whitespace-only mount output" {
+  stub_mount_table
+  export MOUNT_TABLE=$'  \t\n  ' MOUNT_STATUS=0
+  run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/diskutil.calls")" = 'unmount /dev/disk2s1' ]
+}
+
+@test "native release falls back to diskutil for unparseable mount output" {
+  stub_mount_table
+  local bad_table
+  for bad_table in \
+    $'mount: unexpected output\n/dev/disk1s1 on' \
+    'mount: on hold' \
+    'mount: on /Volumes/Test (busy)' \
+    'error on /dev/disk2s1 (EACCES)' \
+    'error on /dev/disk42s1 (busy)' \
+    'operation failed on /Volumes/Test (denied)' \
+    'mount failed on /dev/disk42s1 (error)' \
+    'error on /Volumes/Test (apfs)' \
+    '/dev/disk1s1 on /Volumes/Test (busy)' \
+    'operation on disk failed'; do
+    rm -f "$STUB_DIR/diskutil.calls"
+    export MOUNT_TABLE="$bad_table" MOUNT_STATUS=0
+    run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+    [ "$status" -eq 0 ]
+    [ "$(cat "$STUB_DIR/diskutil.calls")" = 'unmount /dev/disk2s1' ]
+  done
+}
+
+@test "native release recognizes non-device sources and parenthesized volume names" {
+  stub_mount_table
+  export MOUNT_TABLE=$'devfs on /dev (devfs, local, nobrowse)\nmap auto_home on /System/Volumes/Data/home (autofs, automounted)' MOUNT_STATUS=0
+  run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [ ! -e "$STUB_DIR/diskutil.calls" ]
+
+  export MOUNT_TABLE=$'/dev/disk1s1 on / (apfs, sealed)\n/dev/disk2s1 on /Volumes/My Disk (1) (ntfs, local)' MOUNT_STATUS=0
+  run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/diskutil.calls")" = 'unmount /dev/disk2s1' ]
+}
+
+@test "native release falls back to diskutil for empty or failed mount output" {
+  stub_mount_table
+  export MOUNT_TABLE='' MOUNT_STATUS=0
+  run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/diskutil.calls")" = 'unmount /dev/disk2s1' ]
+  rm "$STUB_DIR/diskutil.calls"
+  export MOUNT_TABLE='/dev/disk1s1 on / (apfs)' MOUNT_STATUS=1
+  run "$SCRIPT" --fs-driver ntfs-3g disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/diskutil.calls")" = 'unmount /dev/disk2s1' ]
 }
 
 @test "auto-ejects the partition from macOS before mounting (diskutil unmount, not eject)" {

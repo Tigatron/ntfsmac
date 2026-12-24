@@ -417,7 +417,7 @@ security_prepare_mount_transport() {
         return 0
       fi
     fi
-    sleep 0.25
+    sleep 0.05
   done
   printf 'security_prepare=unknown reason=PREMOUNT_BRIDGE_UNOBSERVED\n'
   return 0

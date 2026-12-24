@@ -272,7 +272,9 @@ cmd_mount() {
   fi
 
   local detected_fstype="$chosen_fstype"
-  if [[ -z "$detected_fstype" ]]; then
+  # Only ext permission defaults and the interactive BitLocker prompt need the full list.
+  if [[ -z "$detected_fstype" && ( ( -z "$ignore_perms" && -z "$explicit_driver" ) ||
+                                  ( -z "$credential_required_error" && -t 0 ) ) ]]; then
     detected_fstype="$(fs_type_for_device "$device")"
   fi
 

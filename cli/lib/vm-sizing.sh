@@ -104,6 +104,16 @@ vm_sizing_apply() {
   local dir="$1" anylinuxfs="$2"
   [[ "$NTFSMAC_VM_DEFAULT_VCPUS" =~ ^[1-9][0-9]?$ && "$NTFSMAC_VM_DEFAULT_RAM_MIB" =~ ^[1-9][0-9]{2,5}$ ]] || return 1
   [[ -n "$dir" && -d "$dir" && ! -L "$dir" && -x "$anylinuxfs" ]] || return 1
+  if [[ -L "$dir/config.toml" || -L "$dir/ntfsgo-vm-sizing" ]]; then
+    echo "mount: not adjusting VM size — a symlink is in the ntfsgo settings folder" >&2
+    return 1
+  fi
+  # Without an ownership marker, upstream defaults need no user-profile reads.
+  if [[ "$NTFSMAC_VM_DEFAULT_VCPUS" == "$NTFSMAC_VM_UPSTREAM_VCPUS" &&
+        "$NTFSMAC_VM_DEFAULT_RAM_MIB" == "$NTFSMAC_VM_UPSTREAM_RAM_MIB" &&
+        ! -e "$dir/ntfsgo-vm-sizing" ]]; then
+    return 0
+  fi
   local -a step_args=("$dir" "$anylinuxfs" "$NTFSMAC_VM_DEFAULT_VCPUS" "$NTFSMAC_VM_DEFAULT_RAM_MIB" \
     "$NTFSMAC_VM_UPSTREAM_VCPUS" "$NTFSMAC_VM_UPSTREAM_RAM_MIB")
   local euid="${NTFSMAC_TEST_EUID:-${EUID:-$(id -u)}}"

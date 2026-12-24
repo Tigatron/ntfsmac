@@ -12,9 +12,12 @@ echo "\$@" >> "$CALL_LOG"
 exit 0
 STUB
   chmod +x "$STUB_DIR/anylinuxfs"
+  # Skipping verification still attempts to release a native mount.
+  ln -s /usr/bin/false "$STUB_DIR/diskutil"
   export PATH="$STUB_DIR:$PATH"
   export NTFSMAC_SKIP_ROOT_CHECK=1
   export NTFSMAC_SKIP_MOUNT_VERIFY=1
+  export NTFSMAC_SECURITY_STATE_DIR="$STUB_DIR/security-state"
   # No bundled guest here: run as a developer install, the only kind allowed online first boot.
   mkdir -p "$STUB_DIR/dev-guest"
   : > "$STUB_DIR/dev-guest/online-setup-allowed"

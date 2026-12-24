@@ -62,6 +62,57 @@ teardown() {
   [ ! -e "$MARKER" ]
 }
 
+stub_root_sizing() {
+  export NTFSMAC_TEST_EUID=0
+  stat() { printf 'testuser\n'; }
+  sudo() {
+    printf '%s\n' "$1 $2 $3 $4" >> "$STUB_DIR/sudo.calls"
+    shift 2
+    "$@"
+  }
+}
+
+@test "vm-sizing: root skips sudo for upstream defaults without a marker" {
+  stub_root_sizing
+  printf '[krun]\nnum_vcpus = 4\n' > "$CONFIG"
+  run vm_sizing_apply "$PROFILE" "$ANYLINUXFS"
+  [ "$status" -eq 0 ]
+  [ ! -e "$STUB_DIR/sudo.calls" ]
+  [ ! -e "$CALLS" ]
+  [ ! -e "$MARKER" ]
+  grep -qx 'num_vcpus = 4' "$CONFIG"
+}
+
+@test "vm-sizing: root refuses dangling config and marker symlinks before the fast path" {
+  stub_root_sizing
+  local link
+  for link in "$CONFIG" "$MARKER"; do
+    ln -s "$STUB_DIR/missing" "$link"
+    run vm_sizing_apply "$PROFILE" "$ANYLINUXFS"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *symlink* ]]
+    [ ! -e "$STUB_DIR/sudo.calls" ]
+    rm "$link"
+  done
+}
+
+@test "vm-sizing: root delegates existing markers and changed defaults to the owner" {
+  stub_root_sizing
+  printf '[krun]\nnum_vcpus = 2\n' > "$CONFIG"
+  printf 'num_vcpus=2\n' > "$MARKER"
+  run vm_sizing_apply "$PROFILE" "$ANYLINUXFS"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/sudo.calls")" = '-u testuser /bin/bash -c' ]
+  [ "$(cat "$CALLS")" = 'config --num-vcpus 1' ]
+
+  rm "$MARKER" "$STUB_DIR/sudo.calls" "$CALLS"
+  NTFSMAC_VM_DEFAULT_RAM_MIB=768
+  run vm_sizing_apply "$PROFILE" "$ANYLINUXFS"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/sudo.calls")" = '-u testuser /bin/bash -c' ]
+  [ "$(cat "$CALLS")" = 'config --ram-size-mib 768' ]
+}
+
 @test "vm-sizing: absent keys are set and recorded as ntfsgo's" {
   NTFSMAC_VM_DEFAULT_VCPUS=2 NTFSMAC_VM_DEFAULT_RAM_MIB=768
   run vm_sizing_apply "$PROFILE" "$ANYLINUXFS"
